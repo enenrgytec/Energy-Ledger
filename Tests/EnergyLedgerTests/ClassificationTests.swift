@@ -1,10 +1,11 @@
 import XCTest
+import SwiftData
 @testable import EnergyLedger
 
 final class ClassificationTests: XCTestCase {
-    private var categories: [Category] {
+    private var categories: [EnergyLedger.Category] {
         CategoryRepository.defaultSeeds.enumerated().map { index, seed in
-            Category(name: seed.name, icon: seed.icon, color: seed.color, type: seed.type,
+            EnergyLedger.Category(name: seed.name, icon: seed.icon, color: seed.color, type: seed.type,
                      keywords: seed.keywords, sortOrder: index)
         }
     }
@@ -17,7 +18,7 @@ final class ClassificationTests: XCTestCase {
 
     func testLongestKeywordWins() {
         var custom = categories
-        custom.append(Category(name: "品牌咖啡", icon: "cup.and.saucer.fill", color: "#0A84FF", type: .expense, keywords: ["瑞幸咖啡"]))
+        custom.append(EnergyLedger.Category(name: "品牌咖啡", icon: "cup.and.saucer.fill", color: "#0A84FF", type: .expense, keywords: ["瑞幸咖啡"]))
         let result = CategoryClassifier.classify(merchant: "瑞幸咖啡", categories: custom)
         XCTAssertEqual(result.categoryName, "品牌咖啡", "更长关键词得分更高")
     }
@@ -32,7 +33,7 @@ final class ClassificationTests: XCTestCase {
 
     func testCustomCategoryKeyword() {
         var custom = categories
-        custom.append(Category(name: "宠物", icon: "pawprint.fill", color: "#FF9500", type: .expense, keywords: ["宠物医院", "猫粮"]))
+        custom.append(EnergyLedger.Category(name: "宠物", icon: "pawprint.fill", color: "#FF9500", type: .expense, keywords: ["宠物医院", "猫粮"]))
         let result = CategoryClassifier.classify(merchant: "猫粮专营店", categories: custom)
         XCTAssertEqual(result.categoryName, "宠物")
     }

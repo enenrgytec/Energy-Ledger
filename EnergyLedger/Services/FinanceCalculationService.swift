@@ -33,7 +33,7 @@ struct FinanceMerchantStat: Identifiable, Sendable {
     let count: Int
 }
 
-struct FinanceSummary: Sendable {
+struct FinanceSummary {
     let totalExpense: Decimal
     let totalIncome: Decimal
     let net: Decimal

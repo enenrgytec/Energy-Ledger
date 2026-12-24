@@ -287,6 +287,8 @@ def main():
         if config == "Release":
             add("\t\t\t\tSWIFT_COMPILATION_MODE = wholemodule;")
             add("\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = \"-O\";")
+        else:
+            add("\t\t\t\tENABLE_TESTABILITY = YES;")
         add("\t\t\t};")
         add(f"\t\t\tname = {config};")
         add("\t\t};")
@@ -330,6 +332,8 @@ def main():
             add("\t\t\tbuildSettings = {")
             for s in common:
                 add("\t\t\t\t" + s)
+            if config == "Debug":
+                add("\t\t\t\tENABLE_TESTABILITY = YES;")
             add("\t\t\t};")
             add(f"\t\t\tname = {config};")
             add("\t\t};")

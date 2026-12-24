@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import EnergyLedger
 
 /// 真实 Vision OCR 集成测试。

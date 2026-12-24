@@ -25,9 +25,9 @@ final class ClassificationTests: XCTestCase {
 
     func testUserPreferenceOverridesKeywords() {
         let cats = categories
-        let coffeeID = letcats.first { $0.name == "餐饮美食" }!.id
+        let coffeeID = cats.first { $0.name == "餐饮美食" }!.id
         let pref = CategoryPreference(merchant: "瑞幸咖啡", categoryID: coffeeID)
-        let result = CategoryClassifier.classify(merchant: "瑞幸咖啡", categories: letcats, preferences: [pref])
+        let result = CategoryClassifier.classify(merchant: "瑞幸咖啡", categories: cats, preferences: [pref])
         XCTAssertEqual(result.source, "用户偏好")
         XCTAssertEqual(result.score, 1.0)
     }

@@ -1,3 +1,4 @@
+import SwiftData
 import Foundation
 @testable import EnergyLedger
 

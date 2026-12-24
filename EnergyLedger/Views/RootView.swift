@@ -5,14 +5,30 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var settings = SettingsViewModel()
     @State private var locked = false
-    @State private var selection = 0
+    @State private var selection = RootTab.home.rawValue
     @State private var showSetupGuide = false
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            tabContent
-            liquidGlassTabBar
+        // 原生 TabView：iOS 26 自动采用系统 Liquid Glass 底栏，
+        // 自带正确命中测试、安全区与滚动行为，不再使用悬浮覆盖层。
+        TabView(selection: $selection) {
+            DashboardView(settings: settings)
+                .tabItem { Label(RootTab.home.title, systemImage: RootTab.home.icon) }
+                .tag(RootTab.home.rawValue)
+
+            TransactionsView()
+                .tabItem { Label(RootTab.bills.title, systemImage: RootTab.bills.icon) }
+                .tag(RootTab.bills.rawValue)
+
+            StatisticsView()
+                .tabItem { Label(RootTab.statistics.title, systemImage: RootTab.statistics.icon) }
+                .tag(RootTab.statistics.rawValue)
+
+            BudgetView()
+                .tabItem { Label(RootTab.budget.title, systemImage: RootTab.budget.icon) }
+                .tag(RootTab.budget.rawValue)
         }
+        .tint(AppTheme.energyBlue)
         .fullScreenCover(isPresented: $locked) {
             AppLockView {
                 locked = false
@@ -44,104 +60,6 @@ struct RootView: View {
                 locked = true
             }
         }
-    }
-
-    @ViewBuilder
-    private var tabContent: some View {
-        Group {
-            switch selection {
-            case 0: DashboardView(settings: settings)
-            case 1: TransactionsView()
-            case 2: StatisticsView()
-            case 3: BudgetView()
-            default: DashboardView(settings: settings)
-            }
-        }
-        .padding(.bottom, 100)
-    }
-
-    /// 悬浮液态玻璃底栏：iOS 26 原生 glassEffect，iOS 17–25 用 ultraThinMaterial + 镜面高光兼容。
-    @ViewBuilder
-    private var liquidGlassTabBar: some View {
-        let bar = HStack(spacing: 4) {
-            ForEach(RootTab.allCases) { tab in
-                Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
-                        selection = tab.rawValue
-                    }
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 20, weight: selection == tab.rawValue ? .semibold : .regular))
-                            .symbolEffect(.bounce, value: selection == tab.rawValue)
-                        Text(tab.title)
-                            .font(.system(size: 10, weight: selection == tab.rawValue ? .semibold : .regular))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .foregroundStyle(selection == tab.rawValue ? AppTheme.energyBlue : AppTheme.secondaryText)
-                    .background {
-                        if selection == tab.rawValue {
-                            selectedPill
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .scaleEffect(selection == tab.rawValue ? 1.02 : 1.0)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tab.title)
-                .accessibilityAddTraits(selection == tab.rawValue ? .isSelected : [])
-            }
-        }
-        .padding(6)
-
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            bar.glassEffect(
-                .regular,
-                in: RoundedRectangle(cornerRadius: 28, style: .continuous)
-            )
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-        } else {
-            legacyBar(bar)
-        }
-        #else
-        legacyBar(bar)
-        #endif
-    }
-
-    /// 选中态光泽胶囊：叠在液态玻璃底栏之上，带镜面高光与弹簧缩放。
-    private var selectedPill: some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(AppTheme.energyBlue.opacity(0.16))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(colors: [.white.opacity(0.6), .white.opacity(0.08)],
-                                       startPoint: .top, endPoint: .bottom),
-                        lineWidth: 0.7
-                    )
-            )
-    }
-
-    @ViewBuilder
-    private func legacyBar<V: View>(_ content: V) -> some View {
-        content
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(0.55), .white.opacity(0.08)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.8
-                    )
-            )
-            .shadow(color: .black.opacity(0.12), radius: 18, y: 6)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
     }
 }
 

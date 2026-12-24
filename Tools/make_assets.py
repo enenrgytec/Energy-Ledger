@@ -20,13 +20,13 @@ def color_set(light, dark=None, name=""):
         r, g, b = hex_rgb(h)
         return {"alpha": "1.000", "blue": f"{b:.6f}", "green": f"{g:.6f}", "red": f"{r:.6f}"}
 
-    colors = []
+    # Xcode 规范：Any（浅色）在前，Dark 在后；顺序颠倒会导致深色外观匹配异常
+    colors = [{"color": {"color-space": "srgb", "components": comp(light)}}]
     if dark:
         colors.append({
             "appearances": [{"appearance": "luminosity", "value": "dark"}],
             "color": {"color-space": "srgb", "components": comp(dark)}
         })
-    colors.append({"color": {"color-space": "srgb", "components": comp(light)}})
     return {"colors": colors, "info": {"author": "xcode", "version": 1}}
 
 
@@ -91,6 +91,11 @@ def main():
         "SecondaryText": ("#6E6E73", "#A1A1A6"),
         "Separator": ("#E5E7EB", "#2C3342")
     }
+    # 关键：资源目录必须有 Contents.json，否则 actool 会跳过整个 Colors 文件夹，
+    # 导致 Color("...") 解析为透明，页面文字/图标/图表全部不可见。
+    write_json(os.path.join(ASSETS, "Colors", "Contents.json"), {
+        "info": {"author": "xcode", "version": 1}
+    })
     for name, (light, dark) in colors.items():
         write_json(os.path.join(ASSETS, "Colors", f"{name}.colorset", "Contents.json"),
                    color_set(light, dark, name))

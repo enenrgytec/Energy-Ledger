@@ -16,6 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Select Xcode 26.3 for iOS 26 Liquid Glass SDK
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
       - name: Validate signing secrets
         env:
           TEAM_ID: ${{ secrets.TEAM_ID }}

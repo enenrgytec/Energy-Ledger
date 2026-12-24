@@ -29,7 +29,9 @@ import argparse
 import base64
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -81,6 +83,39 @@ def die(msg: str) -> None:
     sys.exit(1)
 
 
+def _curl_request(method: str, url: str, headers: dict, data: bytes | None, timeout: int):
+    """使用 curl 传输：本机到 api.github.com 偶发 TLS EOF / curl(52)，用全新连接重试。"""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        out = os.path.join(tmpdir, "body")
+        cmd = [
+            "curl", "-sS", "--location", "--max-time", str(timeout),
+            "-o", out, "-w", "%{http_code}", "-X", method,
+        ]
+        for k, v in headers.items():
+            cmd += ["-H", f"{k}: {v}"]
+        if data is not None:
+            payload = os.path.join(tmpdir, "payload.json")
+            with open(payload, "wb") as f:
+                f.write(data)
+            cmd += ["--data-binary", "@" + payload.replace("\\", "/")]
+        cmd.append(url)
+        last_err = ""
+        for attempt in range(12):
+            if os.path.isfile(out):
+                os.remove(out)
+            proc = subprocess.run(cmd, capture_output=True)
+            status_text = proc.stdout.decode("ascii", errors="replace").strip().splitlines()[-1:] or ["000"]
+            try:
+                status = int(status_text[0])
+            except ValueError:
+                status = 0
+            if status >= 100:
+                body = open(out, "rb").read() if os.path.isfile(out) else b""
+                return status, body
+            last_err = proc.stderr.decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(last_err or "curl 无响应")
+
+
 def api(method: str, path: str, payload: dict | None = None, accept: str | None = None,
         raw: bool = False, timeout: int = 60, allow_status: tuple[int, ...] = ()):
     url = path if path.startswith("https://") else API + path
@@ -94,18 +129,15 @@ def api(method: str, path: str, payload: dict | None = None, accept: str | None 
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read()
-            return body if raw else (json.loads(body) if body else {})
-    except urllib.error.HTTPError as e:
-        if e.code in allow_status:
-            return None
-        detail = e.read().decode("utf-8", errors="replace")[:600]
-        die(f"GitHub API {method} {path} -> HTTP {e.code}: {detail}")
-    except urllib.error.URLError as e:
-        die(f"GitHub API 网络失败 {method} {path}: {e.reason}")
+        status, body = _curl_request(method, url, headers, data, timeout)
+    except Exception as e:
+        die(f"GitHub API 网络失败 {method} {path}: {e}")
+    if status in allow_status:
+        return None
+    if status < 200 or status >= 300:
+        die(f"GitHub API {method} {path} -> HTTP {status}: {body.decode('utf-8', errors='replace')[:600]}")
+    return body if raw else (json.loads(body) if body else {})
 
 
 def repo_slug() -> str:
@@ -113,21 +145,18 @@ def repo_slug() -> str:
 
 
 def repo_exists(slug: str) -> bool:
-    req = urllib.request.Request(
-        API + f"/repos/{slug}",
-        headers={"Authorization": f"Bearer {TOKEN}", "User-Agent": "EnergyLedger-IPA-Pipeline"},
-        method="GET",
-    )
+    headers = {"Authorization": f"Bearer {TOKEN}", "User-Agent": "EnergyLedger-IPA-Pipeline"}
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            resp.read()
-            return True
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
+        status, _ = _curl_request("GET", API + f"/repos/{slug}", headers, None, 30)
+        if status == 404:
             return False
-        die(f"查询仓库失败 HTTP {e.code}: {e.read().decode('utf-8', errors='replace')[:400]}")
-    except urllib.error.URLError as e:
-        die(f"查询仓库网络失败: {e.reason}")
+        if 200 <= status < 300:
+            return True
+        die(f"查询仓库失败 HTTP {status}")
+    except SystemExit:
+        raise
+    except Exception as e:
+        die(f"查询仓库网络失败: {e}")
     return False
 
 
@@ -194,7 +223,11 @@ def upload_source(slug: str) -> None:
     for i, p in enumerate(files, 1):
         rel = p.relative_to(ROOT).as_posix()
         b64 = base64.b64encode(p.read_bytes()).decode("ascii")
-        blob = api("POST", f"/repos/{slug}/git/blobs", {"content": b64, "encoding": "base64"})
+        try:
+            blob = api("POST", f"/repos/{slug}/git/blobs", {"content": b64, "encoding": "base64"})
+        except SystemExit:
+            log(f"FAIL  上传 blob 失败：{rel} ({i}/{len(files)})")
+            raise
         tree_entries.append({"path": rel, "mode": "100644", "type": "blob", "sha": blob["sha"]})
         if i % 20 == 0 or i == len(files):
             log(f"INFO  已上传 blob {i}/{len(files)}")
@@ -261,21 +294,11 @@ def upload_secrets(slug: str) -> None:
 
 
 def download_artifact_bytes(url: str) -> bytes:
-    """artifact 下载地址会 302 到 Azure Blob；跨主机重定向必须去掉 Authorization 头"""
-    class _StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-            if redirected is not None and urllib.parse.urlparse(newurl).netloc != urllib.parse.urlparse(req.full_url).netloc:
-                redirected.headers.pop("Authorization", None)
-            return redirected
-
-    opener = urllib.request.build_opener(_StripAuthOnRedirect)
-    dl_req = urllib.request.Request(
-        url,
-        headers={"Authorization": f"Bearer {TOKEN}", "User-Agent": "EnergyLedger-IPA-Pipeline"},
-    )
-    with opener.open(dl_req, timeout=300) as resp:
-        blob = resp.read()
+    """artifact 下载地址会 302 到 Azure Blob；curl -L 默认跨主机重定向时去掉 Authorization。"""
+    headers = {"Authorization": f"Bearer {TOKEN}", "User-Agent": "EnergyLedger-IPA-Pipeline"}
+    status, blob = _curl_request("GET", url, headers, None, 300)
+    if status < 200 or status >= 300:
+        die(f"制品下载失败 HTTP {status}: {blob.decode('utf-8', errors='replace')[:300]}")
     log(f"INFO  制品下载完成：{len(blob)} bytes")
     return blob
 

@@ -8,6 +8,7 @@
 - 资源（颜色集 / AppIcon / Info.plist / Entitlements）检查
 - --self-test：在临时副本上逐条注入缺陷，证明每条断言真的能 FAIL（反面开关）
 """
+import json
 import os
 import re
 import shutil
@@ -191,6 +192,28 @@ def run_checks(root):
     used_colors = set(re.findall(r'Color\("([^"]+)"\)', all_code))
     missing_colors = [c for c in used_colors if not os.path.isdir(os.path.join(colors_dir, f"{c}.colorset"))]
     check("all named colors defined", not missing_colors, str(missing_colors))
+    # 回归守卫：Colors 目录缺少 Contents.json 会导致 actool 跳过全部颜色资源，
+    # 使 Color("...") 解析为透明，进而造成文字/图标/图表不可见。
+    check("Colors folder has Contents.json",
+          os.path.isfile(os.path.join(colors_dir, "Contents.json")), "Assets.xcassets/Colors/Contents.json")
+    ordered = []
+    for name in ("EnergyBlue", "EnergyBlueSoft", "ExpenseRed", "IncomeGreen",
+                 "AppBackground", "CardBackground", "PrimaryText", "SecondaryText", "Separator"):
+        cp = os.path.join(colors_dir, f"{name}.colorset", "Contents.json")
+        if not os.path.isfile(cp):
+            ordered.append(name + ":missing")
+            continue
+        try:
+            entries = json.load(open(cp, encoding="utf-8"))["colors"]
+            if "appearances" in entries[0]:
+                ordered.append(name + ":dark-first")
+        except Exception:
+            ordered.append(name + ":invalid")
+    check("colorsets Any-first Dark-second", not ordered, ",".join(ordered))
+    check("AppTheme uses dynamic UIColor provider",
+          "UIColor { traits in" in swift.get(f"{APP}/App/AppTheme.swift", ""), "dynamic light/dark colors")
+    check("RootView uses native TabView",
+          "TabView(selection:" in swift.get(f"{APP}/Views/RootView.swift", ""), "native tab bar hit-testing")
     icon = os.path.join(root, APP, "Resources", "Assets.xcassets", "AppIcon.appiconset", "AppIcon.png")
     icon_ok = False
     if os.path.exists(icon):

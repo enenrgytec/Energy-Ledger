@@ -12,11 +12,11 @@
 |---|---|
 | 系统 | macOS（已安装 Xcode 15.0+，推荐 Xcode 16+ / iOS 26 SDK） |
 | 命令行工具 | `xcodebuild`、`python3`、`unzip`、`plutil`、`codesign`（Xcode 自带） |
-| 账号 | Apple Developer 付费账号（个人/组织均可），需 10 位 Team ID |
-| Apple Developer 后台 | 注册 App ID `com.energyledger.app`，启用 **App Groups** 并注册 `group.com.energyledger.app` |
+| 账号 | 付费 Apple Developer 账号（自动签名需 10 位 Team ID），或免费 Apple ID 签名 |
+| Apple Developer 后台 | 注册 App ID `com.energyledger.app`；**无需启用 App Groups**（2026-12-24 架构整改后已移除） |
 | 真机分发 | Ad Hoc 需提前登记目标 iPhone 的 UDID；Development 需注册设备；App Store 无需登记设备 |
 
-> 若使用自定义 Bundle ID / App Group，必须同时修改 `Tools/build_ipa.sh` 传参、`EnergyLedger/EnergyLedger.entitlements` 与 `EnergyLedger/App/AppConfiguration.swift` 三处；脚本内置三处一致性校验，不一致会直接 FAIL，杜绝 App Intent 与主 App 容器错位。
+> 脚本内置反向断言：`EnergyLedger/EnergyLedger.entitlements` 与 `PersistenceController.swift` 中不得出现任何 App Groups 声明或容器 URL，且签名后的 entitlements 不含 `com.apple.security.application-groups`。
 
 ## 一条命令打包（Ad Hoc，自动签名）
 
@@ -36,7 +36,7 @@ TEAM_ID=你的10位TeamID bash Tools/build_ipa.sh
 ## 其他分发方式
 
 ```bash
-# 仅预检环境，不构建（快速确认 Team ID / App Group / Xcode 是否就绪）
+# 仅预检环境，不构建（快速确认 Team ID / Xcode 是否就绪）
 TEAM_ID=你的10位TeamID bash Tools/build_ipa.sh --check
 
 # 开发签名（Xcode 自动管理设备与描述文件）
@@ -48,7 +48,7 @@ TEAM_ID=你的10位TeamID EXPORT_METHOD=app-store bash Tools/build_ipa.sh
 # 先跑 XCTest 单元测试，再打包
 TEAM_ID=你的10位TeamID RUN_TESTS=1 bash Tools/build_ipa.sh
 
-# 手动签名（需预先在开发者后台生成含 App Groups 的 Ad Hoc 描述文件）
+# 手动签名（需预先在开发者后台生成 Ad Hoc 描述文件）
 TEAM_ID=你的10位TeamID SIGNING_STYLE=manual \
   PROVISIONING_PROFILE=你的描述文件UUID bash Tools/build_ipa.sh
 ```
@@ -59,13 +59,13 @@ TEAM_ID=你的10位TeamID SIGNING_STYLE=manual \
 |---|---|---|
 | 1 | macOS + `xcodebuild` 可用 | 环境不是 Apple 工具链 |
 | 2 | 工程与 entitlements 文件存在 | 源码不完整 |
-| 3 | App Group 三处一致（脚本 / entitlements / Swift 常量） | App Intent 与主 App 数据容器会错位 |
+| 3 | 无 App Groups 依赖，主 App 与 Intent 共用默认沙盒容器 | 免费签名无法启用该能力 |
 | 4 | `ExportOptions.plist` 通过 `plutil -lint` | 导出配置非法 |
 | 5 | `xcodebuild archive` + `exportArchive` 返回 SUCCEEDED | 编译或签名失败 |
 | 6 | IPA zip 完整性 `unzip -tq` | 压缩包损坏 |
 | 7 | `Payload/EnergyLedger.app/EnergyLedger` 存在且为 arm64 Mach-O | 产物结构或架构错误 |
 | 8 | Info.plist：Bundle ID / `MinimumOSVersion=17.0` / `arm64` | 打包配置与签名目标不一致 |
-| 9 | `codesign -d --entitlements` 内含目标 App Group | 后台 App Intent 无法访问共享数据库 |
+| 9 | 签名 entitlements 不含 App Groups | 引入免费签名不支持的能力 |
 | 10 | `codesign --verify --strict` + TeamIdentifier 一致 | 签名无效或签错账号 |
 | 11 | 反向检查：IPA 内无 `.swift` / `.xctest` / `.pbxproj` | 混入源码或测试产物 |
 
@@ -83,7 +83,7 @@ TEAM_ID=你的10位TeamID SIGNING_STYLE=manual \
 | `TEAM_ID` | Apple Developer 10 位 Team ID |
 | `SIGNING_CERTIFICATE_P12_BASE64` | 「Apple Distribution」证书导出的 `.p12` 文件 base64 |
 | `SIGNING_CERTIFICATE_PASSWORD` | `.p12` 导入密码 |
-| `PROVISIONING_PROFILE_BASE64` | 含 App Groups 的 Ad Hoc / App Store 描述文件 `.mobileprovision` base64 |
+| `PROVISIONING_PROFILE_BASE64` | Ad Hoc / App Store 描述文件 `.mobileprovision` base64（无需 App Groups） |
 | `BUNDLE_ID`（可选） | 默认 `com.energyledger.app` |
 
 然后在 Actions → **Build Energy Ledger IPA** → Run workflow 选择分发方式，即可在 Artifacts 下载 `EnergyLedger.ipa` 与 `ipa_build_report.txt`。此路径仍调用同一个 `Tools/build_ipa.sh`，走完全相同的 11 项产物级校验。
@@ -92,4 +92,4 @@ TEAM_ID=你的10位TeamID SIGNING_STYLE=manual \
 
 1. 在 macOS 上首次编译前仍可能暴露 Swift 语法/API 差异（本机 Windows 无法编译验证），以 `build/archive.log` 中的真实编译器报错为准修复；修复后重跑同一条命令即可。
 2. 自动签名需要 Xcode 登录 Apple 账号并联网获取/更新描述文件；脚本已带 `-allowProvisioningUpdates`。
-3. App Group 必须在 Apple Developer 后台由同一 Team 注册并启用到 App ID，否则归档会成功但导出或运行时共享容器不可用。
+3. 已移除 App Groups 依赖；主 App 与 App Intent 同进程共享默认沙盒数据库，付费或免费签名均可运行。

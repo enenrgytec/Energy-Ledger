@@ -1,6 +1,17 @@
 {
   "colors": [
     {
+      "color": {
+        "color-space": "srgb",
+        "components": {
+          "alpha": "1.000",
+          "blue": "1.000000",
+          "green": "0.949020",
+          "red": "0.909804"
+        }
+      }
+    },
+    {
       "appearances": [
         {
           "appearance": "luminosity",
@@ -14,17 +25,6 @@
           "blue": "0.266667",
           "green": "0.172549",
           "red": "0.109804"
-        }
-      }
-    },
-    {
-      "color": {
-        "color-space": "srgb",
-        "components": {
-          "alpha": "1.000",
-          "blue": "1.000000",
-          "green": "0.949020",
-          "red": "0.909804"
         }
       }
     }

@@ -18,7 +18,7 @@ struct EmptyStateView: View {
                 .foregroundStyle(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
         }
-        .padding(.vertical, 48)
+        .padding(.vertical, 28)
         .frame(maxWidth: .infinity)
     }
 }

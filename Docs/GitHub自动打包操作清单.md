@@ -8,7 +8,7 @@ xtool（github.com/xtool-org/xtool）确实能在 Linux/WSL 上构建 SwiftPM iO
 |---|---|---|
 | App Intents / Asset Catalogs | xtool 官方 v1.25.1 明确写明："On Linux/WSL we don't yet support some tools (asset catalogs, app intents, storyboards)" | 本项目核心就是 `EnergyScreenshotImportIntent` / `EnergyAppShortcuts` + `Assets.xcassets`，在 Linux/WSL 上直接不被支持 |
 | Xcode SDK 来源 | xtool 2.0 beta 起 `xtool xcode` 需要完整 Xcode app bundle（从 Apple 下载 Xcode.xip，数 GB），GitHub Ubuntu runner 上不具备现实可行的授权来源 | GitHub Actions Linux runner 无法稳定完成环境初始化 |
-| 签名与 App Groups | xtool 免费 Apple ID 签名 7 天过期；**App Groups 属于付费 Apple Developer Program 能力**，免费 Personal Team 无法启用 | App Intent 与主 App 依赖 App Group 共享 SwiftData 容器，免费签名无法成立 |
+| 签名与 App Groups | xtool 免费 Apple ID 签名 7 天过期；但 2026-12-24 架构整改后**已移除 App Groups 依赖** | App Intent 编入主 App Target，共用默认沙盒数据库，不再需要付费能力 |
 
 xtool 在 macOS 上运行时底层仍是 SwiftBuild / Xcode 工具链，因此**直接用 GitHub Actions 的 `macos-15` runner 更可靠**（即本文档主流程）。
 
@@ -28,11 +28,11 @@ python Tools/github_ipa_pipeline.py --unsigned
 
 **不需要 Mac。** 编译与签名在 GitHub Actions 的 `macos-15` 云端 runner 完成；连 Apple Distribution 证书也能在 Windows 上生成：
 
-1. 注册/续费 **Apple Developer Program**（付费账号，年费见 Apple 官网）——这是唯一无法绕过的硬门槛：App Groups、App Intents 与可安装 IPA 必须真签名，免费 Apple ID 无法完成。
+1. 若走 GitHub 云端签名打包（1 年有效期、非 7 天掉签），需要 **Apple Developer Program** 付费账号；仅真机短期体验可用爱思 v9+ 的免费 Apple ID 签名（7 天，无需 App Groups）。
 2. Windows 上执行 `bash Tools/make_signing_cert.sh --csr`，生成 `.secrets/distribution.key.pem` 与 `.secrets/distribution.csr`。
 3. 登录 Apple Developer 后台 → Certificates → `+` → 选 **Apple Distribution** → 上传上一步的 `distribution.csr` → 下载签发的 `distribution.cer`，保存为 `.secrets/distribution.cer`。
 4. Windows 上执行 `P12_PASSWORD=你的密码 bash Tools/make_signing_cert.sh --p12`，生成 `.secrets/distribution.p12`（已用 `PBE-SHA1-3DES` 兼容 macOS `codesign`），再执行 `--check` 校验私钥/CSR/证书匹配。
-5. 后台 → Identifiers → 注册 App ID `com.energyledger.app`，勾选 **App Groups** 并注册 `group.com.energyledger.app`。
+5. 后台 → Identifiers → 注册 App ID `com.energyledger.app`（**无需启用 App Groups**）。
 6. 后台 → Profiles → 新建描述文件：
    - **不想找 iPhone UDID**：选 **App Store**，下载 `.mobileprovision` 存为 `.secrets/EnergyLedger.mobileprovision`，`config.json` 里 `export_method` 填 `app-store`；构建出的 IPA 通过 **TestFlight** 安装到 iPhone（同样无需 Mac）。
    - **想直接 Ad Hoc 装到本机**：选 **Ad Hoc**，需先在 Devices 登记 iPhone UDID（可用 iTunes / Apple Configurator / 第三方助手读取），`export_method` 填 `ad-hoc`。
@@ -46,7 +46,7 @@ python Tools/github_ipa_pipeline.py --unsigned
 
 `Tools/github_ipa_pipeline.py` 已把「建仓库 → 传源码 → 写入 Actions Secrets → 触发 `build-ipa.yml` → 下载并校验 IPA」串成一条命令；本机 GitHub API 可达，且脚本通过 REST API 上传文件，绕开了本机 `github.com` git 传输被拦的问题。
 
-但 **Apple 签名材料无法由本机或 GitHub 生成**：可安装 IPA 必须用 Apple 签发的 Distribution 证书 + 包含 App Groups 的描述文件签名，且 Ad Hoc 分发需登记目标 iPhone 的 UDID。缺任一项，Actions 只能编译成功，无法导出可安装 IPA。
+但 **Apple 签名材料无法由本机或 GitHub 生成**：云端签名打包必须用 Apple 签发的 Distribution 证书 + 描述文件签名，且 Ad Hoc 分发需登记目标 iPhone 的 UDID。缺任一项，Actions 只能编译成功，无法导出可安装 IPA。
 
 ## 需要你提供的 4 项材料（放本地，不要发到聊天）
 
@@ -56,7 +56,7 @@ python Tools/github_ipa_pipeline.py --unsigned
 |---|---|---|
 | `.secrets/github_token.txt` | 一行 GitHub PAT | GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens，勾选目标仓库的 `Contents: Read/Write`、`Actions: Read/Write`、`Administration: Read/Write`、`Metadata: Read`；或 classic token 勾 `repo` + `workflow` |
 | `.secrets/distribution.p12` | Apple Distribution 证书私钥 | macOS 钥匙串访问 → 导出「Apple Distribution」证书为 `.p12`，设置导入密码 |
-| `.secrets/EnergyLedger.mobileprovision` | 含 App Groups 的描述文件 | Apple Developer 后台 → Profiles → 新建 Ad Hoc（需目标 iPhone UDID）或 App Store，App ID 选 `com.energyledger.app`，勾选 App Groups `group.com.energyledger.app`，下载 |
+| `.secrets/EnergyLedger.mobileprovision` | 描述文件（无需 App Groups） | Apple Developer 后台 → Profiles → 新建 Ad Hoc（需目标 iPhone UDID）或 App Store，App ID 选 `com.energyledger.app`，下载 |
 | `.secrets/config.json` | 配置 | 见下方模板 |
 
 `.secrets/config.json` 模板：
@@ -96,5 +96,5 @@ python Tools/github_ipa_pipeline.py --all     # 全链路，自动下载 build/E
 |---|---|
 | `HTTP 401/403` | PAT 权限不足或过期；fine-grained token 需给 Actions 读写权限 |
 | `HTTP 422` Secrets 写入失败 | 仓库公钥过期或 secret 名不合规，重跑 `--secrets` |
-| Actions `codesign` 报 no matching profile | 描述文件未勾选 App Groups / Bundle ID 不匹配 / Ad Hoc 未含目标 UDID |
+| Actions `codesign` 报 no matching profile | Bundle ID 不匹配 / Ad Hoc 未含目标 UDID / 证书与描述文件不对应 |
 | Actions `ARCHIVE SUCCEEDED` 但编译报错 | 首次在 macOS 编译真实 Swift 代码，以 `build/archive.log` 报错修复后重跑 `--all` |

@@ -10,7 +10,7 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 16) {
                     heroCard
                     quickStats
                     pendingBanner
@@ -18,8 +18,8 @@ struct DashboardView: View {
                     recentCard
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
-                .padding(.top, 8)
-                .padding(.bottom, 32)
+                .padding(.top, 4)
+                .padding(.bottom, 24)
             }
             .background(AppTheme.appBackground.ignoresSafeArea())
             .navigationTitle(AppConfiguration.appName)
@@ -47,10 +47,16 @@ struct DashboardView: View {
     }
 
     private var heroCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("本月支出")
-                .font(.subheadline)
-                .foregroundStyle(AppTheme.secondaryText)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("本月支出")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppTheme.secondaryText)
+                Spacer()
+                Image(systemName: "flame.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.energyBlue)
+            }
             AmountText(amount: vm.monthExpense, type: .expense, showSign: false)
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
             Text("让每一笔消费，都自动留下记录。")
@@ -58,12 +64,12 @@ struct DashboardView: View {
                 .foregroundStyle(AppTheme.secondaryText)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(24)
+        .padding(20)
         .glassSurface()
     }
 
     private var quickStats: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             statCell(title: "本月收入", amount: vm.monthIncome, type: .income)
             statCell(title: "本月结余", amount: vm.monthBalance, type: vm.monthBalance >= 0 ? .income : .expense)
             statCell(title: "今日支出", amount: vm.todayExpense, type: .expense, showSign: false)
@@ -75,12 +81,17 @@ struct DashboardView: View {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryText)
-            AmountText(amount: amount, type: type, style: .system(.footnote, design: .rounded).weight(.semibold), showSign: showSign)
-                .minimumScaleFactor(0.75)
-                .lineLimit(1)
+            AmountText(
+                amount: amount,
+                type: type,
+                style: .system(.subheadline, design: .rounded).weight(.semibold),
+                showSign: showSign
+            )
+            .minimumScaleFactor(0.7)
+            .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(12)
         .glassSurface(cornerRadius: AppTheme.compactRadius)
     }
 
@@ -108,26 +119,41 @@ struct DashboardView: View {
     }
 
     private var trendCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("近 7 日消费趋势")
                 .font(.headline)
-            Chart(vm.points) { point in
-                BarMark(
-                    x: .value("日期", point.label),
-                    y: .value("支出", point.expense)
-                )
-                .foregroundStyle(AppTheme.energyBlue)
-                .cornerRadius(6)
+            if vm.points.isEmpty || vm.points.allSatisfy({ $0.expense == 0 }) {
+                VStack(spacing: 8) {
+                    Image(systemName: "chart.bar")
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(AppTheme.secondaryText)
+                    Text("暂无消费记录")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.primaryText)
+                    Text("自动记账后，这里会显示真实消费趋势")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
+                .frame(maxWidth: .infinity, minHeight: 140)
+            } else {
+                Chart(vm.points) { point in
+                    BarMark(
+                        x: .value("日期", point.label),
+                        y: .value("支出", point.expense)
+                    )
+                    .foregroundStyle(AppTheme.energyBlue)
+                    .cornerRadius(6)
+                }
+                .frame(height: 140)
+                .chartYAxis { AxisMarks(position: .leading) }
             }
-            .frame(height: 150)
-            .chartYAxis { AxisMarks(position: .leading) }
         }
-        .padding(18)
+        .padding(16)
         .glassSurface()
     }
 
     private var recentCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("最近账单")
                     .font(.headline)
@@ -137,9 +163,16 @@ struct DashboardView: View {
                     .foregroundStyle(AppTheme.secondaryText)
             }
             if vm.recent.isEmpty {
-                EmptyStateView(icon: "sparkles", title: "还没有自动记账", subtitle: "完成快捷指令配置后，双击背板即可无感入账")
+                EmptyStateView(
+                    icon: "sparkles",
+                    title: "还没有自动记账",
+                    subtitle: "完成快捷指令配置后，双击背板即可无感入账"
+                )
             } else {
-                ForEach(vm.recent) { tx in
+                ForEach(Array(vm.recent.enumerated()), id: \.element.id) { index, tx in
+                    if index > 0 {
+                        Divider().overlay(AppTheme.separator)
+                    }
                     HStack(spacing: 12) {
                         Image(systemName: vm.categoryName(for: tx.categoryID).map { categoryIcon($0) } ?? "creditcard")
                             .font(.subheadline)
@@ -155,11 +188,11 @@ struct DashboardView: View {
                         Spacer()
                         AmountText(amount: tx.amount, type: tx.type)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 6)
                 }
             }
         }
-        .padding(18)
+        .padding(16)
         .glassSurface()
     }
 

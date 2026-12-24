@@ -32,9 +32,8 @@ final class OCRIntegrationTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("Fixtures/manifest.json")
-        let manifestURL = [bundleURL, sourceURL].first { url in
-            guard let url else { return false }
-            return FileManager.default.fileExists(atPath: url.path)
+        let manifestURL = [bundleURL, sourceURL].compactMap { $0 }.first { url in
+            FileManager.default.fileExists(atPath: url.path)
         }
         guard let manifestURL else {
             throw XCTSkip("未提供 Tests/Fixtures/manifest.json：请将脱敏真实截图与期望值放入 Fixtures/ 后再运行 OCR 集成测试")

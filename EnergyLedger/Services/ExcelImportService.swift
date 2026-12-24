@@ -133,6 +133,22 @@ enum ExcelImportService {
         return nil
     }
 
+    /// 表头候选列打分：微信/支付宝账单同时存在「交易类型」和「收/支」时，方向字段必须落在「收/支」。
+    static func headerMappingScore(_ header: String, field: ImportField) -> Int {
+        let normalized = normalizeHeader(header)
+        let exact = field.aliases.contains { normalizeHeader($0) == normalized }
+        var score = exact ? 3 : 2
+        if field == .type {
+            if normalized.contains("收支") || normalized.contains("方向") || normalized.contains("借贷") {
+                score += 10
+            } else if normalized == "交易类型" || normalized == "类型" {
+                // 交易类型常表示「商户消费 / 转账」，不等同于资金方向
+                score = 1
+            }
+        }
+        return score
+    }
+
     static func columnLetter(_ index: Int) -> String {
         var value = index
         var result = ""
@@ -148,11 +164,17 @@ enum ExcelImportService {
         var best: (offset: Int, mapping: [ImportField: Int], score: Int)?
         for (offset, row) in rows.prefix(15).enumerated() {
             var mapping: [ImportField: Int] = [:]
+            var bestScore: [ImportField: Int] = [:]
             var headersByColumn: [Int: String] = [:]
             for cell in row.cells {
                 let text = cell.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if headersByColumn[cell.column] == nil { headersByColumn[cell.column] = text }
-                if let field = matchField(for: text), mapping[field] == nil { mapping[field] = cell.column }
+                guard let field = matchField(for: text) else { continue }
+                let score = headerMappingScore(text, field: field)
+                if mapping[field] == nil || score > (bestScore[field] ?? 0) {
+                    mapping[field] = cell.column
+                    bestScore[field] = score
+                }
             }
             let score = mapping.count
             guard mapping[.transactionDate] != nil, mapping[.amount] != nil else { continue }

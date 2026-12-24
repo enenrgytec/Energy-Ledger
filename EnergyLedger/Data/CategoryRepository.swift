@@ -42,11 +42,11 @@ enum CategoryRepository {
     /// 删除自定义分类前将关联账单迁移到同类型的「其他支出 / 其他收入」，避免账单丢失关联。
     static func deleteSafely(_ category: Category, in context: ModelContext) {
         let fallbackName = category.type == .income ? "其他收入" : "其他支出"
-        let fallbackID = defaultID(for: fallbackName, type: category.type, in: context)
-        let targetID: UUID? = category.id
-        let descriptor = FetchDescriptor<Transaction>(predicate: #Predicate<Transaction> { $0.categoryID == targetID })
-        let linked = (try? context.fetch(descriptor)) ?? []
-        for tx in linked where !isProtectedDefault(category) {
+        let fallbackID = fetchAll(in: context).first { $0.name == fallbackName && $0.type == category.type }?.id
+        let protected = isProtectedDefault(category)
+        // 在内存中匹配，避免 SwiftData 对 Optional UUID 谓词比较失效导致账单未迁移
+        let allTransactions = (try? context.fetch(FetchDescriptor<Transaction>())) ?? []
+        for tx in allTransactions where tx.categoryID == category.id && !protected {
             tx.categoryID = fallbackID
             tx.verificationStatus = .edited
         }
@@ -56,7 +56,7 @@ enum CategoryRepository {
         for rule in rules where rule.correctedCategoryID == category.id { context.delete(rule) }
         let preferences = (try? context.fetch(FetchDescriptor<CategoryPreference>())) ?? []
         for preference in preferences where preference.categoryID == category.id { context.delete(preference) }
-        if !isProtectedDefault(category) {
+        if !protected {
             context.delete(category)
         }
         try? context.save()

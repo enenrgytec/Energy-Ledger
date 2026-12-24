@@ -66,7 +66,7 @@ final class XLSXImportTests: XCTestCase {
         let detected = ExcelImportService.headerRowAndMapping(rows: workbook.sheets[0].rows)
         XCTAssertEqual(detected.rowOffset, 1)
         XCTAssertEqual(detected.mapping[.transactionDate], 0)
-        XCTAssertEqual(detected.mapping[.type], 1)
+        XCTAssertEqual(detected.mapping[.type], 4, "收/支列优先于交易类型列")
         XCTAssertEqual(detected.mapping[.merchant], 2)
         XCTAssertEqual(detected.mapping[.product], 3)
         XCTAssertEqual(detected.mapping[.amount], 5)

@@ -1,0 +1,37 @@
+{
+  "name": "Energy 记账 - 双击背板自动记账",
+  "description": "快捷指令配置参考。iOS 15+ 要求 .shortcut 文件经过签名才能导入，因此本仓库不提供未签名文件；请按 Docs/快捷指令与背板双击配置教程.md 在 iPhone「快捷指令」App 中手动搭建，或在 macOS 上用 shortcuts sign -m people 签名后分发。",
+  "actions": [
+    {
+      "step": 1,
+      "actionName": "截屏",
+      "actionIdentifier": "is.workflow.actions.takescreenshot",
+      "outputName": "截屏",
+      "notes": "系统动作；不将截图写入照片图库，仅在内存中作为下一步的输入。"
+    },
+    {
+      "step": 2,
+      "actionName": "Energy 记账 · 识别付款截图",
+      "actionType": "AppIntent",
+      "swiftType": "EnergyScreenshotImportIntent",
+      "parameter": {
+        "name": "付款截图",
+        "type": "IntentFile",
+        "value": "上一步「截屏」的输出"
+      },
+      "notes": "openAppWhenRun = false，后台本地执行 Vision OCR + 自动入账；异常截图进入待处理队列。"
+    }
+  ],
+  "backTapBinding": {
+    "path": "设置 → 辅助功能 → 触控 → 轻点背面 → 轻点两下",
+    "target": "Energy 记账 - 双击背板自动记账"
+  },
+  "verificationChecklist": [
+    "微信付款成功页双击背板，不打开 Energy 记账，首页本月支出增加",
+    "同一页面连续双击两次，仅入账一笔（组合去重生效）",
+    "支付宝付款成功页双击背板，商户与分类正确",
+    "金额模糊 / 支付失败页双击背板，App 待处理队列出现记录",
+    "在 App 前台时双击背板，确认不弹确认窗",
+    "低电量 / 锁屏状态下双击背板，记录系统是否出现确认提示"
+  ]
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "file": "synthetic_english_success.png",
+    "expectedStatus": "posted",
+    "expectedAmount": "24.99",
+    "expectedType": "expense",
+    "expectedMerchantContains": "BLUE BOTTLE COFFEE",
+    "expectedAutoPostable": true,
+    "note": "点阵合成英文付款页，用于验证真机 Vision OCR 链路；中文场景请补充真实脱敏截图"
+  }
+]

@@ -1,0 +1,39 @@
+name: Build Energy Ledger Unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  compile-check:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build unsigned iphoneos app (compile verification)
+        run: |
+          xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/build.log"
+          grep -q 'BUILD SUCCEEDED' "$RUNNER_TEMP/build.log"
+
+      - name: Pack unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/EnergyLedger.app"
+          test -f "$APP/EnergyLedger"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry EnergyLedger-unsigned.ipa Payload
+          unzip -tq EnergyLedger-unsigned.ipa
+          echo "NOTE: unsigned build, cannot be installed on a non-jailbroken iPhone." | tee build_report.txt
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: EnergyLedger-unsigned
+          path: |
+            EnergyLedger-unsigned.ipa
+            build_report.txt
+          if-no-files-found: error

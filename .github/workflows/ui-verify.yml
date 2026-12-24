@@ -38,7 +38,7 @@ jobs:
           import json, subprocess
           data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
           for runtime, devices in data["devices"].items():
-              if "iOS 26" not in runtime:
+              if "iOS" not in runtime or "26" not in runtime:
                   continue
               for d in devices:
                   if d["name"] == "iPhone 17 Pro Max":

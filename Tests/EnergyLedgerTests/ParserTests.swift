@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import EnergyLedger
 
 final class ParserTests: XCTestCase {

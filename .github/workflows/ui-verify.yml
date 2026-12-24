@@ -14,9 +14,9 @@ jobs:
 
       - name: Run unit tests on iOS 26 Simulator
         run: |
-          xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedgerTests \
+          xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \
             -configuration Debug -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.1' \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             test 2>&1 | tee "$RUNNER_TEMP/test.log"
           grep -q 'TEST SUCCEEDED' "$RUNNER_TEMP/test.log"
@@ -25,7 +25,7 @@ jobs:
         run: |
           xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \
             -configuration Debug -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.1' \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | tee "$RUNNER_TEMP/app_build.log"

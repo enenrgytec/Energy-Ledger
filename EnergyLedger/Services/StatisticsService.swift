@@ -19,6 +19,9 @@ struct ChartPoint: Identifiable {
     let label: String
     let expense: Double
     let income: Double
+    /// 该数据点覆盖的真实时间区间，用于点击图表后精确筛选账单。
+    let start: Date
+    let end: Date
 }
 
 struct CategoryShare: Identifiable {
@@ -158,7 +161,8 @@ enum StatisticsService {
                 comps.day = 1
                 guard let start = calendar.date(from: comps),
                       let next = calendar.date(byAdding: .year, value: 1, to: start) else {
-                    return ChartPoint(id: "y\(offset)", label: "\(target)", expense: 0, income: 0)
+                    return ChartPoint(id: "y\(offset)", label: "\(target)", expense: 0, income: 0,
+                                      start: .distantPast, end: .distantPast)
                 }
                 return point(for: start..<next, label: "\(target)", id: "y\(offset)", counted: counted)
             }
@@ -194,7 +198,9 @@ enum StatisticsService {
             id: id,
             label: label,
             expense: max(0, NSDecimalNumber(decimal: expense).doubleValue),
-            income: NSDecimalNumber(decimal: income).doubleValue
+            income: NSDecimalNumber(decimal: income).doubleValue,
+            start: range.lowerBound,
+            end: range.upperBound.addingTimeInterval(-0.001)
         )
     }
 

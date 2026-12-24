@@ -54,6 +54,8 @@ enum CategoryRepository {
         for budget in budgets where budget.categoryID == category.id { context.delete(budget) }
         let rules = (try? context.fetch(FetchDescriptor<UserClassificationRule>())) ?? []
         for rule in rules where rule.correctedCategoryID == category.id { context.delete(rule) }
+        let preferences = (try? context.fetch(FetchDescriptor<CategoryPreference>())) ?? []
+        for preference in preferences where preference.categoryID == category.id { context.delete(preference) }
         if !isProtectedDefault(category) {
             context.delete(category)
         }

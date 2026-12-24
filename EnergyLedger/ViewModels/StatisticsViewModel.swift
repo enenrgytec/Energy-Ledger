@@ -46,33 +46,23 @@ final class StatisticsViewModel: ObservableObject {
         calendarCells = buildCalendarCells(now: Date(), calendar: .current)
     }
 
-    /// 点击图表某一点后，筛出该点对应的真实账单。
+    /// 点击图表某一点后，筛出该数据点时间区间内的真实账单。
     func select(point: ChartPoint) {
-        let calendar = Calendar.current
-        let counted = allTransactions.filter { FinanceCalculationService.isCounted($0) }
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        switch period {
-        case .day:
-            df.dateFormat = "M/d"
-            drilldownTransactions = counted.filter { df.string(from: $0.transactionDate) == point.label }
-                .sorted { $0.transactionDate > $1.transactionDate }
+        guard point.start <= point.end else {
+            drilldownTransactions = []
             drilldownTitle = "\(point.label) 账单"
-        case .week, .custom:
-            let range = StatisticsService.range(for: period, end: Date(), customRange: customRange ?? nil)
-            drilldownTransactions = counted.filter { range.contains($0.transactionDate) }
-                .sorted { $0.transactionDate > $1.transactionDate }
-            drilldownTitle = "\(points.first?.label ?? "") 起账单"
-        case .month:
-            df.dateFormat = "M月"
-            drilldownTransactions = counted.filter { df.string(from: $0.transactionDate) == point.label }
-                .sorted { $0.transactionDate > $1.transactionDate }
-            drilldownTitle = "\(point.label)账单"
-        case .year:
-            df.dateFormat = "yyyy"
-            drilldownTransactions = counted.filter { df.string(from: $0.transactionDate) == point.label }
-                .sorted { $0.transactionDate > $1.transactionDate }
-            drilldownTitle = "\(point.label) 年账单"
+            return
+        }
+        let counted = allTransactions.filter { FinanceCalculationService.isCounted($0) }
+        let range = point.start...point.end
+        drilldownTransactions = counted.filter { range.contains($0.transactionDate) }
+            .sorted { $0.transactionDate > $1.transactionDate }
+        switch period {
+        case .day: drilldownTitle = "\(point.label) 账单"
+        case .week: drilldownTitle = "\(point.label) 起一周账单"
+        case .month: drilldownTitle = "\(point.label)账单"
+        case .year: drilldownTitle = "\(point.label) 年账单"
+        case .custom: drilldownTitle = "\(point.label) 起账单"
         }
     }
 

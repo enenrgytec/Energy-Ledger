@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -219,18 +220,35 @@ def upload_source(slug: str) -> None:
         commit = api("GET", f"/repos/{slug}/git/commits/{parent_sha}")
         base_tree = commit["tree"]["sha"]
 
+    # 增量上传：与远端树中同名 blob 的 SHA 比较，只上传发生变化的文件
+    remote_shas: dict[str, str] = {}
+    if base_tree:
+        remote_tree = api("GET", f"/repos/{slug}/git/trees/{base_tree}?recursive=1")
+        for item in remote_tree.get("tree", []):
+            if item.get("type") == "blob":
+                remote_shas[item["path"]] = item["sha"]
+
     tree_entries = []
+    changed = 0
     for i, p in enumerate(files, 1):
         rel = p.relative_to(ROOT).as_posix()
-        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+        payload = p.read_bytes()
+        local_sha = hashlib.sha1(b"blob %d\0" % len(payload) + payload).hexdigest()
+        if remote_shas.get(rel) == local_sha:
+            continue
+        b64 = base64.b64encode(payload).decode("ascii")
         try:
             blob = api("POST", f"/repos/{slug}/git/blobs", {"content": b64, "encoding": "base64"})
         except SystemExit:
             log(f"FAIL  上传 blob 失败：{rel} ({i}/{len(files)})")
             raise
         tree_entries.append({"path": rel, "mode": "100644", "type": "blob", "sha": blob["sha"]})
-        if i % 20 == 0 or i == len(files):
-            log(f"INFO  已上传 blob {i}/{len(files)}")
+        changed += 1
+        if changed % 20 == 0 or i == len(files):
+            log(f"INFO  已上传变更 blob {changed}（检查 {i}/{len(files)}）")
+    if not tree_entries:
+        log(f"PASS  源码无变化，跳过提交（{len(files)} 个文件均与远端一致）")
+        return
 
     tree_body = {"tree": tree_entries}
     if base_tree:

@@ -133,8 +133,8 @@ final class ManualTransactionTests: XCTestCase {
         let context = try makeContext()
         let food = try category(named: "餐饮美食", in: context)
         let pending = Transaction(amount: 0, type: .unknown, merchant: "未知商户", transactionDate: date(2026, 12, 20),
-                                  status: .needsReview, hasAmount: false, reviewReason: "金额缺失",
-                                  verificationStatus: .needsReview)
+                                  status: .needsReview, hasAmount: false,
+                                  verificationStatus: .needsReview, reviewReason: "金额缺失")
         context.insert(pending)
         try context.save()
         XCTAssertEqual(try reviewCount(context), 1)

@@ -260,23 +260,46 @@ def upload_secrets(slug: str) -> None:
     log("PASS  4 项 Apple 签名 Secrets 配置完成")
 
 
+def download_artifact_bytes(url: str) -> bytes:
+    """artifact 下载地址会 302 到 Azure Blob；跨主机重定向必须去掉 Authorization 头"""
+    class _StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+            if redirected is not None and urllib.parse.urlparse(newurl).netloc != urllib.parse.urlparse(req.full_url).netloc:
+                redirected.headers.pop("Authorization", None)
+            return redirected
+
+    opener = urllib.request.build_opener(_StripAuthOnRedirect)
+    dl_req = urllib.request.Request(
+        url,
+        headers={"Authorization": f"Bearer {TOKEN}", "User-Agent": "EnergyLedger-IPA-Pipeline"},
+    )
+    with opener.open(dl_req, timeout=300) as resp:
+        blob = resp.read()
+    log(f"INFO  制品下载完成：{len(blob)} bytes")
+    return blob
+
+
 def trigger_and_download(slug: str, method: str, unsigned: bool = False,
                          wait_seconds: int = 1500) -> Path:
     branch = get_default_branch(slug)
     wf_file = "build-unsigned-ipa.yml" if unsigned else "build-ipa.yml"
     wf_name = "Build Energy Ledger Unsigned IPA" if unsigned else "Build Energy Ledger IPA"
+    before_runs = api("GET", f"/repos/{slug}/actions/runs?event=workflow_dispatch&per_page=30")
+    known_ids = {r["id"] for r in before_runs.get("workflow_runs", [])}
     body = {"ref": branch}
     if not unsigned:
         body["inputs"] = {"export_method": method}
     api("POST", f"/repos/{slug}/actions/workflows/{wf_file}/dispatches", body)
-    log(f"PASS  已触发 {wf_file}" + ("" if unsigned else f"（{method}）") + "，等待构建开始...")
+    log(f"PASS  已触发 {wf_file}" + ("" if unsigned else f"（{method}）") + "，等待新构建开始...")
 
     run_id = None
     deadline = time.time() + 180
     while time.time() < deadline:
         runs = api("GET", f"/repos/{slug}/actions/runs?event=workflow_dispatch&per_page=10")
         for r in runs.get("workflow_runs", []):
-            if r.get("head_branch") == branch and r.get("name") == wf_name:
+            if (r["id"] not in known_ids and r.get("head_branch") == branch
+                    and r.get("name") == wf_name):
                 run_id = r["id"]
                 break
         if run_id:
@@ -303,14 +326,16 @@ def trigger_and_download(slug: str, method: str, unsigned: bool = False,
     else:
         die("等待构建超时")
 
+    return download_run_artifact(slug, run_id, unsigned=unsigned)
+
+
+def download_run_artifact(slug: str, run_id: int, unsigned: bool = False) -> Path:
     artifacts = api("GET", f"/repos/{slug}/actions/runs/{run_id}/artifacts")
     items = artifacts.get("artifacts", [])
     if not items:
         die("构建成功但未找到 IPA 制品")
     art = items[0]
-    log(f"INFO  下载制品：{art['name']} ({art['size_in_bytes']} bytes)")
-    blob = api("GET", art["archive_download_url"], raw=True, timeout=300)
-
+    blob = download_artifact_bytes(art["archive_download_url"])
     out_dir = ROOT / "build"
     out_dir.mkdir(exist_ok=True)
     art_zip = out_dir / "github_artifact.zip"
@@ -325,9 +350,12 @@ def trigger_and_download(slug: str, method: str, unsigned: bool = False,
         if not ipa_names:
             die("制品 zip 中未包含 .ipa：" + ", ".join(names))
         ipa.write_bytes(z.read(ipa_names[0]))
-        rep_names = [n for n in names if n.endswith("ipa_build_report.txt")]
+        rep_suffix = "build_report.txt" if unsigned else "ipa_build_report.txt"
+        rep_names = [n for n in names if n.endswith(rep_suffix)]
         if rep_names:
             report.write_bytes(z.read(rep_names[0]))
+        elif report.exists():
+            report.unlink()
     with zipfile.ZipFile(ipa) as z:
         if z.testzip() is not None:
             die("IPA zip 完整性校验失败")
@@ -373,6 +401,8 @@ def main() -> None:
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--unsigned", action="store_true",
                     help="仅编译验证：产出未签名 IPA（无需 Apple 凭据，不可安装到未越狱真机）")
+    ap.add_argument("--download", action="store_true",
+                    help="仅下载该工作流最近一次成功构建的 IPA 制品")
     ap.add_argument("--method", default=cfg("export_method", "EXPORT_METHOD", "ad-hoc"),
                     choices=["ad-hoc", "development", "app-store"])
     args = ap.parse_args()
@@ -382,13 +412,20 @@ def main() -> None:
         return
     if not TOKEN:
         die("未设置 GITHUB_TOKEN（PAT 需要 repo / workflow / actions:write 权限）")
-    do_all = args.all or not (args.upload or args.secrets or args.trigger)
+    do_all = args.all or not (args.upload or args.secrets or args.trigger or args.download)
     slug, _ = get_or_create_repo()
     if do_all or args.upload:
         upload_source(slug)
     if not args.unsigned and (do_all or args.secrets):
         upload_secrets(slug)
-    if do_all or args.trigger:
+    if args.download:
+        wf_name = "Build Energy Ledger Unsigned IPA" if args.unsigned else "Build Energy Ledger IPA"
+        runs = api("GET", f"/repos/{slug}/actions/runs?status=success&per_page=30")
+        matched = [r for r in runs.get("workflow_runs", []) if r.get("name") == wf_name]
+        if not matched:
+            die(f"未找到 {wf_name} 的成功构建")
+        download_run_artifact(slug, matched[0]["id"], unsigned=args.unsigned)
+    elif do_all or args.trigger:
         trigger_and_download(slug, args.method, unsigned=args.unsigned)
 
 

@@ -9,7 +9,7 @@ struct AutoSetupView: View {
     @State private var testResult: String?
 
     private var connected: Bool {
-        userConfirmedSetup && settings.lastTestSucceeded
+        PersistenceController.isAppGroupAvailable && userConfirmedSetup && settings.lastTestSucceeded
     }
 
     var body: some View {
@@ -22,6 +22,11 @@ struct AutoSetupView: View {
                     Text("双击背板 → 快捷指令截屏 → 本地 OCR → 自动入账。App 不监听背板动作。")
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
+                    if !PersistenceController.isAppGroupAvailable {
+                        Text("当前签名未启用 App Groups（group.com.energyledger.app），已降级为本地数据库：App 可正常使用，但后台自动记账无法与主 App 共享数据。需使用含 App Groups 的付费开发者签名。")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.expenseRed)
+                    }
                     if let date = UserDefaults.standard.object(forKey: AppConfiguration.DefaultsKey.lastTestDate) as? Date {
                         Text("最近识别测试：\(DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short))")
                             .font(.caption2)

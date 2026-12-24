@@ -38,8 +38,8 @@ final class RefundTests: XCTestCase {
         let expense = Transaction(amount: Decimal(string: "100.00")!, type: .expense, merchant: "某餐厅",
                                   transactionDate: TestFixtures.captureDate.addingTimeInterval(-3600))
         let refund = Transaction(amount: Decimal(string: "30.00")!, type: .refund, merchant: "某餐厅",
-                                 status: .refunded, relatedTransactionID: expense.id,
-                                 transactionDate: TestFixtures.captureDate)
+                                 transactionDate: TestFixtures.captureDate,
+                                 status: .refunded, relatedTransactionID: expense.id)
         let income = Transaction(amount: Decimal(string: "50.00")!, type: .income, merchant: "报销",
                                  transactionDate: TestFixtures.captureDate)
         context.insert(expense); context.insert(refund); context.insert(income)

@@ -10,12 +10,25 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 |---|---|---|
 | Xcode 工程 | `EnergyLedger.xcodeproj` | 含 App + Unit Test 两个 Target、共享 Scheme |
 | 应用源码 | `EnergyLedger/` | SwiftUI + SwiftData + Vision + App Intents + CryptoKit |
-| 单元测试 | `Tests/EnergyLedgerTests/` | 解析 / 分类 / 去重 / 置信度 / 退款 / 统计 / OCR 集成 |
+| 单元测试 | `Tests/EnergyLedgerTests/` | 解析 / 分类 / 去重 / 置信度 / 退款 / 统计 / OCR 集成 / 方向识别与商户规则 / 统一财务口径与预算 / 手动记账与规则学习 / XLSX 导入（共 88 个用例） |
 | 快捷指令方案 | `Shortcuts/ShortcutConfiguration.json` | 动作序列与背板绑定参考 |
-| 测试夹具 | `Tests/Fixtures/` | 真实 Vision OCR 可读取的合成英文图 + 清单模板 |
-| 工程脚本 | `Tools/` | 生成 pbxproj、资源、OCR 夹具，静态验收与反面开关自检，`build_ipa.sh` macOS 一键打包 |
+| 测试夹具 | `Tests/Fixtures/` | 真实 Vision OCR 可读合成英文图 + XLSX 夹具（`xlsx/wechat_bill.xlsx`、`bank_simple.xlsx`、`formula_cache.xlsx`） |
+| 工程脚本 | `Tools/` | 生成 pbxproj、资源、OCR/XLSX 夹具，静态验收（43 项）与反面自检（15 项），`build_ipa.sh` macOS 一键打包，`github_ipa_pipeline.py` / `github_run.py` 云端构建与结果拉取 |
 | 文档 | `Docs/` | 安装配置、背板教程、IPA 打包说明、架构整改报告、测试报告、iOS 系统限制说明 |
-| CI 打包 | `.github/workflows/build-ipa.yml` | macOS runner 云端签名构建并产出 IPA 制品 |
+| CI 工作流 | `.github/workflows/` | `ui-verify.yml`（iOS 26 模拟器单测 + 明暗截图）、`build-unsigned-ipa.yml`（Release 真机 SDK 未签名 IPA）、`build-ipa.yml`（签名打包） |
+
+## 2.0 升级要点
+
+- **交易方向独立识别**：`TransactionDirectionClassifier` 区分支出/收入/退款/转账/待核实，先剥离「收款方/收款商户」等标签噪音；无明确收入证据绝不判收入，方向未知统一进入「待核实」，并保留 OCR 摘要与原因。
+- **商户与平台规则库**：`MerchantRecognitionService` 内置美团外卖、淘宝闪购、饿了么、大众点评、连锁餐饮、综合电商、出行、会员订阅、生活缴费等规则；综合电商优先看具体商品名。
+- **分类优先级**：用户规则 > 用户历史修正 > 自定义商户规则 > 明确商品 > 商户/关键词 > 平台场景 > 「其他支出」兜底 > 待确认；退款固定走「退款收入」，支出绝不落「其他收入」。
+- **统一财务口径**：首页、账单、统计、预算全部通过 `FinanceCalculationService` 计算；金额全程 `Decimal`；退款冲减支出、不计收入；转账与待核实不计入收支。
+- **月度预算 2.0**：任意月份独立预算、历史预算、分类预算、可调预警阈值；每日基础预算 = 月预算 ÷ 当月天数，剩余每日建议 = 剩余月预算 ÷ 剩余天数（含今天，最后一天按 1 天）；超支不阻止记账。
+- **手动记账与学习**：支持新增/编辑/删除，可改金额、类型、分类、商户、日期时间、支付方式、平台、备注；单笔修正可应用到同商户后续账单，也可仅对本笔生效或删除学习规则。
+- **账单中心**：类型（含待核实/转账/退款）、月份、日期区间、分类、来源筛选，商户搜索，金额/时间排序与重置。
+- **XLSX 导入**：系统文件选择 `.xlsx`，解析工作表与共享字符串，自动识别表头并支持手动字段映射、预览、重复检测、批量写入、来源标记与导入记录；写入失败 `ModelContext.rollback()` 回滚。纯系统 `Compression` + `XMLParser` 实现，不执行宏/公式/外部链接，只读缓存值；限制 30MB 文件、20,000 行、20 个工作表、512 个 ZIP 条目、40MB 单条目与 120MB 总解压体积，拒绝 ZIP64 与加密条目。
+- **统计升级**：日/周/月/年/自定义区间，总收支、净结余、分类占比、趋势、对比、最大单笔、高频分类/商户、平均每日、每日消费日历，点击图表可查看真实账单。
+- **首页仪表盘**：本月支出/收入/结余、预算卡片与状态、近 7 日趋势、最近 5 笔、待核实入口；底部保留首页/账单/统计/预算四个原生 Tab，设置作为独立入口。
 
 ## 编译与运行
 
@@ -35,10 +48,13 @@ TEAM_ID=你的10位TeamID bash Tools/build_ipa.sh
 
 ## 当前交付状态（诚实说明）
 
-本次开发在 **Windows 沙箱** 完成，本机没有 Xcode / Swift 编译器 / iPhone 真机。因此：
+本次开发在 **Windows 沙箱** 完成，本机没有 Xcode / Swift 编译器 / iPhone 真机，因此编译与测试均在 **GitHub Actions `macos-15` + Xcode 26.3** 上执行：
 
-- ✅ 完整 Xcode 工程与全部 Swift 源码已交付；静态验收 `22/22 PASS`，反面开关 `9/9` 可证伪；GitHub Actions 云端真编译 **BUILD SUCCEEDED**，产出 `build/EnergyLedger-unsigned.ipa`（未签名）。
-- ⏳ **Xcode 编译、XCTest 运行、真机背板双击端到端测试尚未执行**，必须在 macOS + 真机上完成（见 `Docs/测试报告.md` 的待执行清单）。
+- ✅ 工程与全部 Swift 源码已交付；本地静态验收 `43/43 PASS`，反面开关 `15/15` 可证伪（`python Tools/validate_project.py`、`python Tools/validate_project.py --self-test`）。
+- ✅ 云端 **iOS 26 模拟器单元测试 88 个用例 / 0 失败**（`** TEST SUCCEEDED **`），模拟器 Debug 构建 `** BUILD SUCCEEDED **`。
+- ✅ 云端在 iPhone 17 Pro Max 模拟器上完成启动与明/暗双外观截图（`build/ui_screenshots/ui_dark.png`、`ui_light.png`）。
+- ✅ 云端 Release `iphoneos` 编译通过，产出未签名 `build/EnergyLedger-unsigned.ipa`（1.23 MB）：二进制存在、含 `Metadata.appintents`、可完整解压、二进制内无 App Groups 依赖。
+- ⏳ **真机背板双击端到端测试尚未执行**，需在真实 iPhone 上完成（见 `Docs/测试报告.md` 的待执行清单）；未签名 IPA 无法安装到未越狱真机，真机安装需用自己的 Development Team 重新签名或用 `build-ipa.yml` 配置证书。
 - ⚠️ 未签名 `.shortcut` 无法在 iOS 15+ 导入，故不提供伪造的快捷指令文件；提供精确搭建步骤与动作清单。
 
 ## 核心设计约束

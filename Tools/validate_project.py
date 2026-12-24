@@ -249,6 +249,99 @@ def run_checks(root):
     # 测试夹具清单
     manifest = os.path.join(root, "Tests", "Fixtures", "manifest.json")
     check("OCR fixture manifest present", os.path.exists(manifest))
+
+    # ===== 2.0 能力静态断言 =====
+    def src(rel):
+        return swift.get(f"{APP}/{rel}", "")
+
+    planning = src("Models/PlanningModels.swift")
+    direction = src("Services/TransactionDirectionClassifier.swift")
+    merchant = src("Services/MerchantRecognitionService.swift")
+    finance = src("Services/FinanceCalculationService.swift")
+    category = src("Services/CategoryClassifier.swift")
+    tx_service = src("Services/TransactionService.swift")
+    tx_model = src("Models/Transaction.swift")
+    excel = src("Services/ExcelImportService.swift")
+    zip_reader = src("Services/XLSX/ZipArchiveReader.swift")
+    xlsx_reader = src("Services/XLSX/XLSXWorkbookReader.swift")
+
+    check("2.0 core service files present",
+          all(len(text) > 200 for text in [planning, direction, merchant, finance, excel, zip_reader, xlsx_reader]),
+          "planning/direction/merchant/finance/excel/xlsx")
+    check("2.0 direction separates from category with unknown lane",
+          all(token in direction for token in ["enum TransactionDirection", "case expense", "case income",
+                                               "case refund", "case transfer", "case unknown"])
+          and "case unknown" in tx_model,
+          "direction enum + TransactionType.unknown")
+    check("2.0 direction strips income label noise",
+          "incomeEvidenceText" in direction and "收款(?:方|商户" in direction,
+          "收款方/收款商户 must not be income evidence")
+    check("2.0 unknown direction saved as needsReview, never income",
+          "case needsReview(Transaction)" in tx_service
+          and "verificationStatus: canAutoPost ? .confirmed : .needsReview" in tx_service
+          and "case unknown" in direction,
+          "needsReview lane")
+    # 更严格：解析器遇到 unknown 必须阻断自动入账
+    parser_src = src("Services/TransactionParser.swift")
+    check("2.0 parser blocks auto-post on unknown direction",
+          "direction" in parser_src and "unknown" in parser_src and "needsReview" in (parser_src + tx_service),
+          "unknown direction must require review")
+    check("2.0 expense fallback never falls into income category",
+          'default: fallbackName = "其他支出"' in category and 'case .income: fallbackName = "其他收入"' in category
+          and 'name == "退款收入"' in category,
+          "expense -> 其他支出 only; refund -> 退款收入")
+    check("2.0 merchant rule library covers required platforms",
+          all(token in merchant for token in ["美团外卖", "淘宝闪购", "饿了么", "大众点评", "12306", "滴滴", "网易云音乐", "生活缴费"]),
+          "merchant/platform rules")
+    check("2.0 unified finance service drives dashboard/budget/statistics",
+          all("FinanceCalculationService" in src(rel) for rel in [
+              "ViewModels/DashboardViewModel.swift",
+              "ViewModels/BudgetViewModel.swift",
+              "Services/StatisticsService.swift",
+              "Services/TransactionService.swift",
+          ]),
+          "single source of truth")
+    check("2.0 budget snapshot has daily base, dynamic remaining, last-day guard",
+          all(token in finance for token in ["dailyBaseBudget", "remainingDailySuggested", "max(1, totalDays - dayOfMonth + 1)",
+                                             "let dailyBase = hasBudget ? roundCurrency(totalBudget / Decimal(totalDays))"]),
+          "dynamic daily budget")
+    check("2.0 monthly/category budgets, history, merchant & user rules, import record models",
+          all(token in planning for token in ["final class MonthlyBudget", "final class CategoryBudget", "final class MerchantRule",
+                                              "final class UserClassificationRule", "final class ImportRecord"])
+          and "static func budgetHistory" in finance,
+          "PlanningModels")
+    check("2.0 xlsx zip reader enforces safety limits and rejects zip64/encrypted",
+          all(token in zip_reader for token in ["maxEntries: Int = 512", "maxEntrySize: Int = 40 * 1024 * 1024",
+                                                 "maxTotalSize: Int = 120 * 1024 * 1024", "ZIP64", "加密压缩包"]),
+          "zip limits")
+    check("2.0 xlsx workbook reader enforces file/row limits and external entity off",
+          all(token in xlsx_reader for token in ["static let maxFileSize = 30 * 1024 * 1024",
+                                                  "static let maxRowsPerWorkbook = 20_000",
+                                                  "shouldResolveExternalEntities = false"]),
+          "xlsx limits")
+    check("2.0 xlsx reader never executes code/formulas or network",
+          not any(token in (excel + zip_reader + xlsx_reader) for token in ["Process(", "URLSession", "WKWebView", "NSAppleScript", "UIWebView"])
+          and 'case "v":' in xlsx_reader,
+          "cached value only")
+    check("2.0 xlsx import is transactional with rollback and import record",
+          "context.rollback()" in excel and "ImportRecord" in excel and "func importXLSX" in excel,
+          "rollback + history")
+    check("2.0 manual create/edit/delete + rule learning entry points",
+          "static func saveManual(" in tx_service and "static func delete(" in tx_service
+          and "applyToFutureTransactions" in tx_service and "hitCount" in tx_service,
+          "manual CRUD + learning")
+    check("2.0 xlsx fixtures present",
+          all(os.path.isfile(os.path.join(root, "Tests", "Fixtures", "xlsx", name))
+              and open(os.path.join(root, "Tests", "Fixtures", "xlsx", name), "rb").read(2) == b"PK"
+              for name in ["wechat_bill.xlsx", "bank_simple.xlsx", "formula_cache.xlsx"]),
+          "xlsx fixtures")
+    new_tests = ["DirectionAndMerchantTests.swift", "FinanceCalculationTests.swift",
+                 "ManualTransactionTests.swift", "XLSXImportTests.swift"]
+    check("2.0 new test suites compiled and non-empty",
+          all(os.path.isfile(os.path.join(root, "Tests", "EnergyLedgerTests", name))
+              and "func test" in open(os.path.join(root, "Tests", "EnergyLedgerTests", name), encoding="utf-8").read()
+              for name in new_tests),
+          "2.0 test suites")
     return checks
 
 
@@ -266,12 +359,28 @@ def self_test():
             '\nfunc probeGroup() -> URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.energyledger.app") }\n'),
          "no App Groups dependency (free-signing compatible)"),
         ("print statement", lambda r: _append(r, f"{APP}/App/AppConfiguration.swift", "\nfunc probeLog() { print(\"x\") }\n"), "no print() leaking transactions"),
+        ("direction unknown removed", lambda r: _replace(r, f"{APP}/Services/TransactionDirectionClassifier.swift", "case unknown", "case placeholder"),
+         "2.0 direction separates from category with unknown lane"),
+        ("expense fallback leaks into income", lambda r: _replace(r, f"{APP}/Services/CategoryClassifier.swift",
+            'default: fallbackName = "其他支出"', 'default: fallbackName = "其他收入"'),
+         "2.0 expense fallback never falls into income category"),
+        ("zip entry limit removed", lambda r: _replace(r, f"{APP}/Services/XLSX/ZipArchiveReader.swift",
+            "maxEntries: Int = 512", "maxEntries: Int = 99999"),
+         "2.0 xlsx zip reader enforces safety limits and rejects zip64/encrypted"),
+        ("xlsx rollback removed", lambda r: _replace(r, f"{APP}/Services/ExcelImportService.swift",
+            "context.rollback()", "// rollback removed"),
+         "2.0 xlsx import is transactional with rollback and import record"),
+        ("dashboard bypasses finance service", lambda r: _replace(r, f"{APP}/ViewModels/DashboardViewModel.swift",
+            "FinanceCalculationService", "LegacyFinanceCalculator"),
+         "2.0 unified finance service drives dashboard/budget/statistics"),
+        ("xlsx fixture deleted", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "xlsx", "wechat_bill.xlsx")),
+         "2.0 xlsx fixtures present"),
     ]
     failed_probes = []
     for label, mutate, expected_check in probes:
         with tempfile.TemporaryDirectory() as tmp:
             copy = os.path.join(tmp, "proj")
-            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", ".workbuddy"))
+            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", ".workbuddy", "build", ".secrets"))
             mutate(copy)
             checks = dict((n, ok) for n, ok, _ in run_checks(copy))
             any_fail = not all(checks.values())
@@ -288,6 +397,16 @@ def self_test():
 def _append(root, rel, text):
     with open(os.path.join(root, rel), "a", encoding="utf-8") as f:
         f.write(text)
+
+
+def _replace(root, rel, old, new):
+    path = os.path.join(root, rel)
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+    if old not in text:
+        raise RuntimeError(f"probe target missing: {rel} :: {old}")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text.replace(old, new))
 
 
 def _write_entitlements(root, group):

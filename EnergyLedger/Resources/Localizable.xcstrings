@@ -3,25 +3,21 @@
   "strings" : {
     "Energy 记账" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Energy Ledger" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "Energy 记账" } }
       }
     },
     "让每一笔消费，都自动留下记录。" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Every purchase, recorded automatically." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "让每一笔消费，都自动留下记录。" } }
       }
     },
     "本月支出" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "This Month's Spending" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "本月支出" } }
       }
     },
     "待处理账单" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pending Review" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "待处理账单" } }
       }
     }

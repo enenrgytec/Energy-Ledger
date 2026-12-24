@@ -32,7 +32,9 @@ jobs:
           grep -q 'BUILD SUCCEEDED' "$RUNNER_TEMP/app_build.log"
 
       - name: Launch and capture dark/light screenshots
+        timeout-minutes: 12
         run: |
+          set -euo pipefail
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/EnergyLedger.app"
           UDID=$(python3 - <<'PY'
           import json, subprocess
@@ -47,14 +49,38 @@ jobs:
           PY
           )
           test -n "$UDID"
+          echo "INFO target simulator $UDID"
+          # 先清理残留模拟器状态，避免 bootstatus 永久等待
+          xcrun simctl shutdown all || true
           xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
+          python3 - "$UDID" <<'PY'
+          import json, subprocess, sys, time
+          udid = sys.argv[1]
+          deadline = time.time() + 240
+          while time.time() < deadline:
+              try:
+                  data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+              except Exception:
+                  time.sleep(2)
+                  continue
+              state = None
+              for devices in data.get("devices", {}).values():
+                  for d in devices:
+                      if d.get("udid") == udid:
+                          state = d.get("state")
+              print("INFO simulator state:", state, flush=True)
+              if state == "Booted":
+                  time.sleep(3)
+                  raise SystemExit(0)
+              time.sleep(3)
+          raise SystemExit("simulator boot timeout")
+          PY
           xcrun simctl install "$UDID" "$APP"
           # 跳过首次配置引导，直接验证主界面
           xcrun simctl spawn "$UDID" defaults write com.energyledger.app setup_guide_shown -bool YES || true
           xcrun simctl ui "$UDID" appearance dark
           xcrun simctl launch "$UDID" com.energyledger.app
-          sleep 5
+          sleep 6
           xcrun simctl io "$UDID" screenshot ui_dark.png
           xcrun simctl ui "$UDID" appearance light
           sleep 2

@@ -68,8 +68,11 @@ enum TransactionParser {
             warnings.append("交易时间由截图时刻补全，建议核对")
         }
 
-        // 5. 商户
-        let merchantResult = detectMerchant(lines: lines)
+        // 5. 商户：非交易页面（既无金额也无明确交易状态）不臆造商户，避免把欢迎语当成商户名
+        let merchantResult: (merchant: String?, score: Double) =
+            (amountResult.value == nil && statusResult.status == .needsReview)
+                ? (nil, 0)
+                : detectMerchant(lines: lines)
         if merchantResult.merchant == nil || merchantResult.score < AppConfiguration.minimumMerchantScore {
             blocking.append("商户信息不足")
         }

@@ -51,9 +51,9 @@ TEAM_ID=你的10位TeamID bash Tools/build_ipa.sh
 本次开发在 **Windows 沙箱** 完成，本机没有 Xcode / Swift 编译器 / iPhone 真机，因此编译与测试均在 **GitHub Actions `macos-15` + Xcode 26.3** 上执行：
 
 - ✅ 工程与全部 Swift 源码已交付；本地静态验收 `43/43 PASS`，反面开关 `15/15` 可证伪（`python Tools/validate_project.py`、`python Tools/validate_project.py --self-test`）。
-- ✅ 云端 **iOS 26 模拟器单元测试 88 个用例 / 0 失败**（`** TEST SUCCEEDED **`），模拟器 Debug 构建 `** BUILD SUCCEEDED **`。
-- ✅ 云端在 iPhone 17 Pro Max 模拟器上完成启动与明/暗双外观截图（`build/ui_screenshots/ui_dark.png`、`ui_light.png`）。
-- ✅ 云端 Release `iphoneos` 编译通过，产出未签名 `build/EnergyLedger-unsigned.ipa`（1.23 MB）：二进制存在、含 `Metadata.appintents`、可完整解压、二进制内无 App Groups 依赖。
+- ✅ 云端 **iOS 26 模拟器单元测试 88 个用例 / 0 失败**（run `51636695191`，`** TEST SUCCEEDED **`），模拟器 Debug 构建 `** BUILD SUCCEEDED **`。
+- ✅ 云端在 iPhone 17 Pro Max 模拟器上完成启动与明/暗双外观截图（`build/ui_screenshots/ui_dark.png`、`ui_light.png`），全部步骤 success。
+- ✅ 云端 Release `iphoneos` 编译通过（run `51637449805`），产出未签名 `build/EnergyLedger-unsigned.ipa`（1.23 MB）：二进制 5,298,472 字节、含 `Metadata.appintents` 7 项、21 个条目、可完整解压、仅 `zh-Hans.lproj`、二进制内无 App Groups 依赖。
 - ⏳ **真机背板双击端到端测试尚未执行**，需在真实 iPhone 上完成（见 `Docs/测试报告.md` 的待执行清单）；未签名 IPA 无法安装到未越狱真机，真机安装需用自己的 Development Team 重新签名或用 `build-ipa.yml` 配置证书。
 - ⚠️ 未签名 `.shortcut` 无法在 iOS 15+ 导入，故不提供伪造的快捷指令文件；提供精确搭建步骤与动作清单。
 

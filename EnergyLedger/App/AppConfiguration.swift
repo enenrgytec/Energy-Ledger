@@ -4,7 +4,6 @@ import Foundation
 enum AppConfiguration {
     static let appName = "Energy 记账"
     static let englishName = "Energy Ledger"
-    static let appGroupIdentifier = "group.com.energyledger.app"
     static let storeName = "EnergyLedger"
     static let defaultCurrency = "CNY"
 
@@ -27,6 +26,7 @@ enum AppConfiguration {
         static let monthlyReportEnabled = "monthly_report_enabled"
         static let currency = "default_currency"
         static let setupCompleted = "setup_completed"
+        static let setupGuideShown = "setup_guide_shown"
         static let lastTestSucceeded = "last_manual_test_succeeded"
         static let lastTestDate = "last_manual_test_date"
     }

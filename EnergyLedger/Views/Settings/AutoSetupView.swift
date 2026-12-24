@@ -9,7 +9,7 @@ struct AutoSetupView: View {
     @State private var testResult: String?
 
     private var connected: Bool {
-        PersistenceController.isAppGroupAvailable && userConfirmedSetup && settings.lastTestSucceeded
+        userConfirmedSetup && settings.lastTestSucceeded
     }
 
     var body: some View {
@@ -22,11 +22,9 @@ struct AutoSetupView: View {
                     Text("双击背板 → 快捷指令截屏 → 本地 OCR → 自动入账。App 不监听背板动作。")
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
-                    if !PersistenceController.isAppGroupAvailable {
-                        Text("当前签名未启用 App Groups（group.com.energyledger.app），已降级为本地数据库：App 可正常使用，但后台自动记账无法与主 App 共享数据。需使用含 App Groups 的付费开发者签名。")
-                            .font(.caption)
-                            .foregroundStyle(AppTheme.expenseRed)
-                    }
+                    Text("App Intent 内置于主 App，直接读写主 App 默认沙盒数据库，不依赖 App Groups。")
+                        .font(.caption2)
+                        .foregroundStyle(AppTheme.secondaryText)
                     if let date = UserDefaults.standard.object(forKey: AppConfiguration.DefaultsKey.lastTestDate) as? Date {
                         Text("最近识别测试：\(DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short))")
                             .font(.caption2)
@@ -36,9 +34,10 @@ struct AutoSetupView: View {
                 .padding(.vertical, 6)
             }
 
-            Section("第一步：添加快捷指令") {
-                Text("在 iPhone「快捷指令」App 中新建快捷指令，命名为「Energy 记账 - 双击背板自动记账」，依次添加：① 截屏 ② Energy 记账 · 识别付款截图，并将「截屏」输出传入「付款截图」参数。")
+            Section("第一步：创建自动记账快捷指令") {
+                Text("App 安装后，系统会自动在「快捷指令」中登记「识别付款截图」动作（无需额外安装）。但 iOS 不开放由 App 代建/代装含「截屏」动作的组合快捷指令，因此只需手动创建一次：命名为「Energy 记账 - 双击背板自动记账」，添加 ① 截屏 ② Energy 记账 · 识别付款截图，把「截屏」输出连到「付款截图」参数。")
                     .font(.subheadline)
+                ShortcutsLink()
                 Button("打开快捷指令 App") {
                     if let url = URL(string: "shortcuts://") {
                         UIApplication.shared.open(url)

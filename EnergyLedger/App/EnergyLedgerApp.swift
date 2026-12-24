@@ -7,13 +7,9 @@ struct EnergyLedgerApp: App {
     private let container: ModelContainer
 
     init() {
-        do {
-            container = try PersistenceController.makeContainer()
-            let context = ModelContext(container)
-            CategoryRepository.ensureDefaults(in: context)
-        } catch {
-            fatalError("Energy 记账初始化数据库失败: \(error.localizedDescription)")
-        }
+        container = PersistenceController.shared
+        let context = ModelContext(container)
+        CategoryRepository.ensureDefaults(in: context)
     }
 
     var body: some Scene {

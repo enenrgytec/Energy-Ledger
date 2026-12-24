@@ -27,14 +27,9 @@ struct EnergyScreenshotImportIntent: AppIntent {
             return .result(dialog: IntentDialog("截图数据为空，未记账。"))
         }
 
-        let container: ModelContainer
-        do {
-            container = try PersistenceController.makeContainer()
-        } catch {
-            return .result(dialog: IntentDialog("数据库不可用，截图已放弃，未产生错误账单。"))
-        }
-
-        let context = ModelContext(container)
+        // 本 Intent 编入主 App Target，在快捷指令触发时由系统在主 App 进程内执行：
+        // 复用与界面完全相同的 ModelContainer 单例与默认沙盒数据库，无需 App Groups。
+        let context = ModelContext(PersistenceController.shared)
         CategoryRepository.ensureDefaults(in: context)
 
         do {

@@ -16,7 +16,7 @@ CONFIG_SWIFT="EnergyLedger/App/AppConfiguration.swift"
 
 TEAM_ID="${TEAM_ID:-}"
 BUNDLE_ID="${BUNDLE_ID:-com.energyledger.app}"
-APP_GROUP_ID="${APP_GROUP_ID:-group.com.energyledger.app}"
+PERSISTENCE_SWIFT="EnergyLedger/Data/PersistenceController.swift"
 EXPORT_METHOD="${EXPORT_METHOD:-ad-hoc}"       # ad-hoc | development | app-store | enterprise
 SIGNING_STYLE="${SIGNING_STYLE:-automatic}"    # automatic | manual
 PROVISIONING_PROFILE="${PROVISIONING_PROFILE:-}"
@@ -58,12 +58,13 @@ cd "$ROOT_DIR"
 [[ -f "$CONFIG_SWIFT" ]] || die "缺少 $CONFIG_SWIFT"
 pass "Xcode 工程与签名配置文件存在"
 
-# App Group 三处一致性：脚本 / entitlements / Swift 常量
-grep -Fq "<string>${APP_GROUP_ID}</string>" "$ENTITLEMENTS" || \
-  die "APP_GROUP_ID=${APP_GROUP_ID} 与 $ENTITLEMENTS 不一致；请同步修改 Apple Developer 后台、entitlements 与 Tap-to-Pay 配置。"
-grep -Fq "\"${APP_GROUP_ID}\"" "$CONFIG_SWIFT" || \
-  die "APP_GROUP_ID=${APP_GROUP_ID} 与 $CONFIG_SWIFT 不一致；App Intent 与主 App 必须共享同一容器。"
-pass "App Group 三处一致：${APP_GROUP_ID}"
+# 反向断言：不得依赖 App Groups（主 App Target 内 App Intent 共享默认沙盒容器）
+if grep -Fq "com.apple.security.application-groups" "$ENTITLEMENTS" || \
+   grep -Eq "groupContainer:|forSecurityApplicationGroupIdentifier|group\.com\.energyledger\.app" "$PERSISTENCE_SWIFT"; then
+  die "仍存在 App Groups 依赖；主 App Target 集成方案不需要 App Groups。"
+fi
+grep -Fq "PersistenceController.shared" "$PERSISTENCE_SWIFT" || die "PersistenceController 未提供共享单例"
+pass "无 App Groups 依赖，主 App 与 Intent 共用默认沙盒容器"
 
 case "$EXPORT_METHOD" in
   ad-hoc|development|app-store|enterprise) ;;
@@ -184,8 +185,10 @@ PY
 pass "Info.plist：Bundle ID / iOS 17.0 / arm64 符合要求"
 
 ENT_OUT="$(codesign -d --entitlements :- "$APP_BUNDLE" 2>/dev/null || true)"
-printf '%s' "$ENT_OUT" | grep -Fq "$APP_GROUP_ID" || die "签名 entitlements 中缺少 App Group：${APP_GROUP_ID}"
-pass "签名内置 App Group Entitlement：${APP_GROUP_ID}"
+if printf '%s' "$ENT_OUT" | grep -Fq "com.apple.security.application-groups"; then
+  die "签名 entitlements 中仍包含 App Groups，整改未完成"
+fi
+pass "签名不含 App Groups entitlement（免费签名兼容）"
 
 codesign --verify --strict --verbose=2 "$APP_BUNDLE" >/dev/null 2>&1 || die "codesign --verify --strict 失败"
 if [[ -n "$TEAM_ID" ]]; then

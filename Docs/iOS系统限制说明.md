@@ -15,6 +15,7 @@
 | 9 | `AppIntent.supportedModes` | 仅 iOS 26.0+ | 为保证 iOS 17 编译兼容，采用 `openAppWhenRun = false`（在 iOS 26 SDK 中有废弃警告但功能有效） |
 | 10 | Face ID | 需在 Info.plist 提供 `NSFaceIDUsageDescription`；用户拒绝或生物识别不可用时回退设备密码 | 使用 `LAContext.evaluatePolicy(.deviceOwnerAuthentication)`；应用锁开关存于 Keychain |
 | 11 | iCloud 同步 | 默认完全本地，不自动启用 CloudKit | `ModelConfiguration.cloudKitDatabase = .none`；未来若加入同步须显式征得用户同意 |
+| 12 | App Groups 与免费 Apple ID 签名 | `group.com.energyledger.app` 属付费 Apple Developer Program 专属能力；爱思「Apple ID 签名」等 7 天免费签不含该 entitlement，且 `GetAppToken err:hsc=400 ec=-80046` 还可能来自旧版爱思客户端 | `PersistenceController` 在 App Group 不可用时降级到本地容器以免启动闪退，并在设置页明示自动记账不可用；要跑通核心链路必须升级爱思 v9+ 并使用含 App Groups 的付费开发者 `.p12` + `.mobileprovision` |
 
 ## 兼容方案（若实测发现系统要求确认）
 

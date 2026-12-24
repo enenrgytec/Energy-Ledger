@@ -25,8 +25,16 @@ struct GlassSurface: ViewModifier {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(AppTheme.separator.opacity(0.45), lineWidth: 0.5)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.48), AppTheme.separator.opacity(0.35)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.7
+                    )
             )
+            .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
     }
 }
 

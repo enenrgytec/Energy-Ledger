@@ -375,8 +375,10 @@ def check_local() -> None:
         ("工程文件存在", (ROOT / "EnergyLedger.xcodeproj/project.pbxproj").is_file()),
         ("打包脚本存在", (ROOT / "Tools/build_ipa.sh").is_file()),
         ("CI 工作流存在", (ROOT / ".github/workflows/build-ipa.yml").is_file()),
-        ("App Group 一致", "group.com.energyledger.app" in
-         (ROOT / "EnergyLedger/EnergyLedger.entitlements").read_text(encoding="utf-8")),
+        ("无 App Groups 依赖", "com.apple.security.application-groups" not in
+         (ROOT / "EnergyLedger/EnergyLedger.entitlements").read_text(encoding="utf-8")
+         and "groupContainer:" not in
+         (ROOT / "EnergyLedger/Data/PersistenceController.swift").read_text(encoding="utf-8")),
     ]
     for name, ok in checks:
         log(("PASS  " if ok else "FAIL  ") + name)

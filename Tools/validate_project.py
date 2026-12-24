@@ -178,7 +178,7 @@ def run_checks(root):
     # 关键能力符号
     required = [
         "VNRecognizeTextRequest", "IntentFile", "openAppWhenRun = false", "AppShortcutsProvider",
-        "groupContainer: .identifier", "AES.GCM.seal", "SHA256.hash", "minimumTextHeight",
+        "PersistenceController.shared", "AES.GCM.seal", "SHA256.hash", "minimumTextHeight",
         "automaticallyDetectsLanguage = true", "LAContext", "Decimal(string:", "Chart(",
         "glassEffect", "PendingTransaction", "duplicateTimeWindow", "findRelatedOriginalExpense"
     ]
@@ -211,8 +211,18 @@ def run_checks(root):
     ent_path = os.path.join(root, APP, "EnergyLedger.entitlements")
     with open(ent_path, "rb") as f:
         ent = plistlib.load(f)
-    check("App Group entitlement matches config",
-          "group.com.energyledger.app" in ent.get("com.apple.security.application-groups", []))
+    # 免费签名兼容：不得存在任何 App Groups entitlement 或容器 URL 依赖
+    app_group_hits = []
+    if "com.apple.security.application-groups" in ent:
+        app_group_hits.append("entitlements")
+    group_tokens = ("group.com.energyledger.app", "forSecurityApplicationGroupIdentifier", "groupContainer:")
+    for rel, code in stripped.items():
+        if any(token in code for token in group_tokens):
+            app_group_hits.append(rel)
+    check("no App Groups dependency (free-signing compatible)", not app_group_hits, str(app_group_hits))
+    check("no standalone App Intents extension target", "app-intents-extension" not in pbx)
+    check("App Intent uses shared ModelContainer",
+          "PersistenceController.shared" in swift.get(f"{APP}/Intents/EnergyScreenshotImportIntent.swift", ""))
     # 测试夹具清单
     manifest = os.path.join(root, "Tests", "Fixtures", "manifest.json")
     check("OCR fixture manifest present", os.path.exists(manifest))
@@ -228,7 +238,10 @@ def self_test():
         ("private API token", lambda r: _append(r, f"{APP}/App/AppConfiguration.swift", "\n// _UIBackTap probe\n"), None),
         ("unbalanced brace", lambda r: _append(r, f"{APP}/App/AppTheme.swift", "\nstruct Probe {"), "Swift brackets balanced"),
         ("missing color", lambda r: _append(r, f"{APP}/App/AppTheme.swift", "\nlet probe = Color(\"NotDefinedColor\")\n"), "all named colors defined"),
-        ("broken entitlement", lambda r: _write_entitlements(r, "group.wrong"), "App Group entitlement matches config"),
+        ("App Group entitlement injected", lambda r: _write_entitlements(r, "group.wrong"), "no App Groups dependency (free-signing compatible)"),
+        ("App Group container URL in code", lambda r: _append(r, f"{APP}/Data/PersistenceController.swift",
+            '\nfunc probeGroup() -> URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.energyledger.app") }\n'),
+         "no App Groups dependency (free-signing compatible)"),
         ("print statement", lambda r: _append(r, f"{APP}/App/AppConfiguration.swift", "\nfunc probeLog() { print(\"x\") }\n"), "no print() leaking transactions"),
     ]
     failed_probes = []

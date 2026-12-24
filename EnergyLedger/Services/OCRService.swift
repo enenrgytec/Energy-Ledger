@@ -23,7 +23,7 @@ enum OCRService {
                     continuation.resume(throwing: LedgerError.ocrFailed(error.localizedDescription))
                     return
                 }
-                let observations = request.results ?? []
+                let observations = (request.results ?? []).compactMap { $0 as? VNRecognizedTextObservation }
                 let lines: [OCRLine] = observations.compactMap { observation in
                     guard let candidate = observation.topCandidates(1).first else { return nil }
                     let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -42,10 +42,16 @@ struct DataTransferView: View {
         }
         .navigationTitle("导入 / 导出账单")
         .fileExporter(isPresented: $showCSVExporter, document: exportCSVData.map(PlainFileDocument.init), contentType: .commaSeparatedText, defaultFilename: "EnergyLedger.csv") { result in
-            message = result.isSuccess ? "CSV 已导出" : "CSV 导出失败"
+            switch result {
+            case .success: message = "CSV 已导出"
+            case .failure: message = "CSV 导出失败"
+            }
         }
         .fileExporter(isPresented: $showJSONExporter, document: exportJSONData.map(PlainFileDocument.init), contentType: .json, defaultFilename: "EnergyLedger-backup.json") { result in
-            message = result.isSuccess ? "JSON 备份已导出" : "JSON 导出失败"
+            switch result {
+            case .success: message = "JSON 备份已导出"
+            case .failure: message = "JSON 导出失败"
+            }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: false) { result in
             switch result {

@@ -4,7 +4,7 @@ import SwiftData
 struct TransactionEditView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject var transaction: Transaction
+    @Bindable var transaction: Transaction
     let categories: [Category]
 
     @State private var amountText = ""

@@ -22,53 +22,10 @@ struct TransactionsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 10) {
-                Picker("筛选", selection: $vm.filter) {
-                    ForEach(TransactionFilter.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, AppTheme.pagePadding)
-
-                if vm.useDateRange {
-                    HStack {
-                        DatePicker("起", selection: $vm.startDate, displayedComponents: .date)
-                        DatePicker("止", selection: $vm.endDate, displayedComponents: .date)
-                    }
-                    .font(.caption)
-                    .padding(.horizontal, AppTheme.pagePadding)
-                }
-
-                HStack {
-                    Text("筛选期间支出 \(MoneyFormatter.string(max(0, vm.totalExpense)))")
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.secondaryText)
-                    Spacer()
-                    Button(vm.useDateRange ? "关闭日期" : "日期筛选") {
-                        vm.useDateRange.toggle()
-                        vm.refresh()
-                    }
-                    .font(.caption)
-                }
-                .padding(.horizontal, AppTheme.pagePadding)
-
-                List {
-                    ForEach(vm.sections) { section in
-                        Section(dayFormatter.string(from: section.date)) {
-                            ForEach(section.items) { tx in
-                                row(tx)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { selected = tx }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button(role: .destructive) {
-                                            vm.delete(tx)
-                                        } label: {
-                                            Label("删除", systemImage: "trash")
-                                        }
-                                    }
-                            }
-                        }
-                    }
-                }
-                .listStyle(.insetGrouped)
+                filterBar
+                if vm.useDateRange { dateRangeBar }
+                summaryBar
+                transactionList
             }
             .background(AppTheme.appBackground.ignoresSafeArea())
             .navigationTitle("账单")
@@ -82,6 +39,61 @@ struct TransactionsView: View {
                 TransactionDetailView(transaction: tx, categories: vm.categories)
             }
         }
+    }
+
+    private var filterBar: some View {
+        Picker("筛选", selection: $vm.filter) {
+            ForEach(TransactionFilter.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, AppTheme.pagePadding)
+    }
+
+    private var dateRangeBar: some View {
+        HStack {
+            DatePicker("起", selection: $vm.startDate, displayedComponents: .date)
+            DatePicker("止", selection: $vm.endDate, displayedComponents: .date)
+        }
+        .font(.caption)
+        .padding(.horizontal, AppTheme.pagePadding)
+    }
+
+    private var summaryBar: some View {
+        HStack {
+            let expenseText = MoneyFormatter.string(max(0, vm.totalExpense))
+            Text("筛选期间支出 \(expenseText)")
+                .font(.caption)
+                .foregroundStyle(AppTheme.secondaryText)
+            Spacer()
+            Button(vm.useDateRange ? "关闭日期" : "日期筛选") {
+                vm.useDateRange.toggle()
+                vm.refresh()
+            }
+            .font(.caption)
+        }
+        .padding(.horizontal, AppTheme.pagePadding)
+    }
+
+    private var transactionList: some View {
+        List {
+            ForEach(vm.sections) { section in
+                Section(dayFormatter.string(from: section.date)) {
+                    ForEach(section.items) { tx in
+                        row(tx)
+                            .contentShape(Rectangle())
+                            .onTapGesture { selected = tx }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    vm.delete(tx)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
     }
 
     private func row(_ tx: Transaction) -> some View {

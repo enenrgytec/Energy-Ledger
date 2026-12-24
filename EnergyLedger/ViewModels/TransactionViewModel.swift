@@ -71,7 +71,7 @@ final class TransactionViewModel: ObservableObject {
             let start = Calendar.current.startOfDay(for: startDate)
             let end = Calendar.current.startOfDay(for: endDate).addingTimeInterval(86400 - 0.001)
             if start <= end {
-                items = items.filter { start...end.contains($0.transactionDate) }
+                items = items.filter { $0.transactionDate >= start && $0.transactionDate <= end }
             }
         }
 

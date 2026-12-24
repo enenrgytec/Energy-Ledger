@@ -15,7 +15,7 @@ struct EnergyScreenshotImportIntent: AppIntent {
     var screenshot: IntentFile?
 
     static var parameterSummary: some ParameterSummary {
-        Summary("用 \(.applicationName) 识别 \(\.$screenshot)")
+        Summary("识别付款截图 \(\.$screenshot)")
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -39,7 +39,7 @@ struct EnergyScreenshotImportIntent: AppIntent {
 
         do {
             let outcome = try await TransactionService.process(imageData: data, context: context)
-            return .result(dialog: IntentDialog(outcome.summary))
+            return .result(dialog: IntentDialog(stringLiteral: outcome.summary))
         } catch {
             return .result(dialog: IntentDialog("识别失败，未自动入账：\(error.localizedDescription)"))
         }

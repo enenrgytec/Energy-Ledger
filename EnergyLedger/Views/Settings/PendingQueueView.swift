@@ -80,7 +80,7 @@ struct PendingThumbnail: View {
 struct PendingResolveView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject var pending: PendingTransaction
+    @Bindable var pending: PendingTransaction
     @State private var amountText = ""
     @State private var merchant = ""
     @State private var type: TransactionType = .expense

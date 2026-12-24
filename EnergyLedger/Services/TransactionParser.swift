@@ -211,7 +211,10 @@ enum TransactionParser {
                 var score: Double = 0
                 if hasCurrency { score += 0.35 }
                 if hasAmountLabel { score += 0.35 }
-                if match.range(at: 2).location != NSNotFound { score += 0.10 }
+                if match.range(at: 2).location != NSNotFound {
+                    score += 0.10
+                    if hasCurrency { score += 0.05 } // 货币符号 + 两位小数是强金额信号
+                }
                 score += Double(line.confidence) * 0.15
                 if line.boundingBox.height >= 0.022 { score += 0.10 }
                 else if line.boundingBox.height >= 0.016 { score += 0.05 }

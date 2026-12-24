@@ -43,7 +43,7 @@ jobs:
               for d in devices:
                   if d["name"] == "iPhone 17 Pro Max":
                       print(d["udid"])
-                      break
+                      raise SystemExit
           PY
           )
           test -n "$UDID"

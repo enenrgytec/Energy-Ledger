@@ -30,7 +30,11 @@ enum PersistenceController {
         } catch {
             // 异常恢复：将损坏的 store 移至备份名，再重建空库，避免 App 永久无法启动。
             quarantineCorruptedStore()
-            return try ModelContainer(for: schema, configurations: config)
+            do {
+                return try ModelContainer(for: schema, configurations: config)
+            } catch {
+                fatalError("无法初始化 SwiftData 容器: \(error.localizedDescription)")
+            }
         }
     }()
 

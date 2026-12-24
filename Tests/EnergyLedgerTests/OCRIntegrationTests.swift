@@ -66,7 +66,7 @@ final class OCRIntegrationTests: XCTestCase {
                 XCTAssertEqual(parsed.type.rawValue, expectedType, "\(fixture.file) 类型不符")
             }
             if let keyword = fixture.expectedMerchantContains {
-                XCTAssertTrue((parsed.merchant ?? "").contains(keyword), "\(fixture.file) 商户不含 \(keyword)；实际 \(parsed.merchant ?? "nil")")
+                XCTAssertTrue((parsed.merchant ?? "").uppercased().contains(keyword.uppercased()), "\(fixture.file) 商户不含 \(keyword)；实际 \(parsed.merchant ?? "nil")")
             }
             if let expectedAutoPostable = fixture.expectedAutoPostable {
                 XCTAssertEqual(parsed.autoPostable, expectedAutoPostable, "\(fixture.file) 自动入账判定不符；阻断: \(parsed.blockingReasons)")

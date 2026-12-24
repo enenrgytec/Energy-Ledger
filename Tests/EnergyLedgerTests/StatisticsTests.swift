@@ -19,12 +19,12 @@ final class StatisticsTests: XCTestCase {
     }
 
     func testFailedAndPendingTransactionsExcluded() {
-        let posted = Transaction(amount: Decimal(string: "20.00")!, type: .expense, merchant: "A", status: .posted,
-                                 transactionDate: TestFixtures.captureDate)
-        let failed = Transaction(amount: Decimal(string: "999.00")!, type: .expense, merchant: "B", status: .failed,
-                                 transactionDate: TestFixtures.captureDate)
-        let pending = Transaction(amount: Decimal(string: "888.00")!, type: .expense, merchant: "C", status: .pending,
-                                  transactionDate: TestFixtures.captureDate)
+        let posted = Transaction(amount: Decimal(string: "20.00")!, type: .expense, merchant: "A",
+                                 transactionDate: TestFixtures.captureDate, status: .posted)
+        let failed = Transaction(amount: Decimal(string: "999.00")!, type: .expense, merchant: "B",
+                                 transactionDate: TestFixtures.captureDate, status: .failed)
+        let pending = Transaction(amount: Decimal(string: "888.00")!, type: .expense, merchant: "C",
+                                  transactionDate: TestFixtures.captureDate, status: .pending)
         let summary = StatisticsService.summarize(
             transactions: [posted, failed, pending],
             categories: [],

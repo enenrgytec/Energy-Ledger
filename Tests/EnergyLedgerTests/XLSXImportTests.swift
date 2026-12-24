@@ -48,7 +48,8 @@ final class XLSXImportTests: XCTestCase {
         XCTAssertEqual(comps.year, 2026)
         XCTAssertEqual(comps.month, 12)
         XCTAssertEqual(comps.day, 1)
-        XCTAssertEqual(try XCTUnwrap(bank.sheets[0].rows[1].cell(3)).numericValue, -58.20, accuracy: 0.0001)
+        let bankAmount = try XCTUnwrap(try XCTUnwrap(bank.sheets[0].rows[1].cell(3)).numericValue)
+        XCTAssertEqual(bankAmount, -58.20, accuracy: 0.0001)
     }
 
     func testColumnReferenceParsing() {
@@ -205,7 +206,8 @@ final class XLSXImportTests: XCTestCase {
         let context = try makeContext()
         let workbook = try XLSXWorkbookReader.read(data: fixtureData("formula_cache"), fileName: "formula_cache.xlsx")
         let cell = try XCTUnwrap(workbook.sheets[0].rows[1].cell(2))
-        XCTAssertEqual(try XCTUnwrap(cell.numericValue), 88.8, accuracy: 0.0001)
+        let cachedValue = try XCTUnwrap(cell.numericValue)
+        XCTAssertEqual(cachedValue, 88.8, accuracy: 0.0001)
 
         let result = try ExcelImportService.importXLSX(
             data: fixtureData("formula_cache"), fileName: "formula_cache.xlsx",

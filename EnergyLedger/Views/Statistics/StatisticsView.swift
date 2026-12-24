@@ -192,7 +192,7 @@ struct StatisticsView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, minHeight: 34)
-                        .background(calendarColor(cell.expense, max: maxExpense), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(calendarColor(cell.expense, maxValue: maxExpense), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .accessibilityLabel("\(cell.day)日消费\(MoneyFormatter.string(cell.expense))")
                         .id(date)
                     } else {
@@ -211,10 +211,10 @@ struct StatisticsView: View {
         return String(format: "%.0f", value)
     }
 
-    private func calendarColor(_ expense: Decimal, max: Decimal) -> Color {
-        guard expense > 0, max > 0 else { return AppTheme.separator.opacity(0.35) }
-        let ratio = NSDecimalNumber(decimal: expense / max).doubleValue
-        return AppTheme.energyBlue.opacity(0.28 + 0.72 * min(1, max(0, ratio)))
+    private func calendarColor(_ expense: Decimal, maxValue: Decimal) -> Color {
+        guard expense > 0, maxValue > 0 else { return AppTheme.separator.opacity(0.35) }
+        let ratio = NSDecimalNumber(decimal: expense / maxValue).doubleValue
+        return AppTheme.energyBlue.opacity(0.28 + 0.72 * min(1, Swift.max(0, ratio)))
     }
 }
 

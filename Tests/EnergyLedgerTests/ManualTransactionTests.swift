@@ -253,6 +253,7 @@ final class ManualTransactionTests: XCTestCase {
         XCTAssertEqual(fetchedTx.verificationStatus, .edited)
         XCTAssertTrue(try context.fetch(FetchDescriptor<CategoryBudget>()).isEmpty)
         XCTAssertTrue(try context.fetch(FetchDescriptor<UserClassificationRule>()).isEmpty)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CategoryPreference>()).isEmpty)
         XCTAssertFalse(CategoryRepository.fetchAll(in: context).contains { $0.id == custom.id })
     }
 

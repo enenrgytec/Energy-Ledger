@@ -1,0 +1,69 @@
+name: UI Verify (iOS 26 Simulator)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ui-verify:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 26.3
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - name: Run unit tests on iOS 26 Simulator
+        run: |
+          xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedgerTests \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.1' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            test 2>&1 | tee "$RUNNER_TEMP/test.log"
+          grep -q 'TEST SUCCEEDED' "$RUNNER_TEMP/test.log"
+
+      - name: Build app for simulator
+        run: |
+          xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.1' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee "$RUNNER_TEMP/app_build.log"
+          grep -q 'BUILD SUCCEEDED' "$RUNNER_TEMP/app_build.log"
+
+      - name: Launch and capture dark/light screenshots
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/EnergyLedger.app"
+          UDID=$(python3 - <<'PY'
+          import json, subprocess
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          for runtime, devices in data["devices"].items():
+              if "iOS 26" not in runtime:
+                  continue
+              for d in devices:
+                  if d["name"] == "iPhone 17 Pro Max":
+                      print(d["udid"])
+                      break
+          PY
+          )
+          test -n "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          # 跳过首次配置引导，直接验证主界面
+          xcrun simctl spawn "$UDID" defaults write com.energyledger.app setup_guide_shown -bool YES || true
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl launch "$UDID" com.energyledger.app
+          sleep 5
+          xcrun simctl io "$UDID" screenshot ui_dark.png
+          xcrun simctl ui "$UDID" appearance light
+          sleep 2
+          xcrun simctl io "$UDID" screenshot ui_light.png
+          ls -lh ui_dark.png ui_light.png
+
+      - name: Upload UI screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: UI-Screenshots
+          path: ui_*.png
+          if-no-files-found: error

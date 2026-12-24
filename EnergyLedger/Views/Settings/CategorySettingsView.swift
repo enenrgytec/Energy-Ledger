@@ -71,11 +71,13 @@ private struct CategoryEditorView: View {
 
     @State private var name = ""
     @State private var icon = "tag.fill"
+    @State private var color = "#0A84FF"
     @State private var type: CategoryType = .expense
     @State private var keywordsText = ""
     @State private var error: String?
 
-    private let iconChoices = ["tag.fill", "fork.knife", "car.fill", "bag.fill", "house.fill", "gift.fill", "book.fill", "cross.case.fill", "gamecontroller.fill", "banknote.fill"]
+    private let iconChoices = ["tag.fill", "fork.knife", "car.fill", "bag.fill", "house.fill", "gift.fill", "book.fill", "cross.case.fill", "gamecontroller.fill", "banknote.fill", "basket.fill", "airplane", "pawprint.fill", "cup.and.saucer.fill", "figure.run", "wrench.and.screwdriver.fill"]
+    private let colorChoices = ["#0A84FF", "#FF9500", "#FF2D55", "#34C759", "#AF52DE", "#5AC8FA", "#FF3B30", "#8E8E93", "#FF9F0A", "#30B0C7"]
 
     var body: some View {
         NavigationStack {
@@ -88,7 +90,12 @@ private struct CategoryEditorView: View {
                     }
                     .pickerStyle(.segmented)
                     Picker("图标", selection: $icon) {
-                        ForEach(iconChoices, id: \.self) { Text($0) }
+                        ForEach(iconChoices, id: \.self) { Label($0, systemImage: $0).tag($0) }
+                    }
+                    Picker("颜色", selection: $color) {
+                        ForEach(colorChoices, id: \.self) { hex in
+                            HStack { Circle().fill(Color(hex: hex)).frame(width: 14, height: 14); Text(hex).tag(hex) }
+                        }
                     }
                     TextEditor(text: $keywordsText)
                         .frame(height: 120)
@@ -98,11 +105,17 @@ private struct CategoryEditorView: View {
                 }
                 if let error { Text(error).font(.caption).foregroundStyle(.red) }
                 if let category {
-                    Button("删除分类", role: .destructive) {
-                        context.delete(category)
-                        try? context.save()
-                        dismiss()
+                    if CategoryRepository.isProtectedDefault(category) {
+                        Text("默认兜底分类不可删除，避免账单无法归类。")
+                            .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    } else {
+                        Button("删除分类", role: .destructive) {
+                            CategoryRepository.deleteSafely(category, in: context)
+                            dismiss()
+                        }
                     }
+                    Text("删除分类时，已有账单会自动迁移到「其他支出 / 其他收入」，不会丢失数据。")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
             }
             .navigationTitle(category == nil ? "新增分类" : "编辑分类")
@@ -116,6 +129,7 @@ private struct CategoryEditorView: View {
                 if let category {
                     name = category.name
                     icon = category.icon
+                    color = category.color
                     type = category.type
                     keywordsText = category.keywords.joined(separator: "\n")
                 }
@@ -132,13 +146,27 @@ private struct CategoryEditorView: View {
         if let category {
             category.name = trimmed
             category.icon = icon
+            category.color = color
             category.type = type
             category.keywords = keywords
         } else {
             let nextOrder = (try? context.fetch(FetchDescriptor<Category>()).count) ?? 0
-            context.insert(Category(name: trimmed, icon: icon, color: "#0A84FF", type: type, keywords: keywords, sortOrder: nextOrder))
+            context.insert(Category(name: trimmed, icon: icon, color: color, type: type, keywords: keywords, sortOrder: nextOrder))
         }
         try? context.save()
         dismiss()
+    }
+}
+
+
+private extension Color {
+    init(hex: String) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        let value = UInt64(cleaned, radix: 16) ?? 0x0A84FF
+        self.init(
+            red: Double((value >> 16) & 0xFF) / 255.0,
+            green: Double((value >> 8) & 0xFF) / 255.0,
+            blue: Double(value & 0xFF) / 255.0
+        )
     }
 }

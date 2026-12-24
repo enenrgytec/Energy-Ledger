@@ -28,6 +28,7 @@ enum DuplicateDetector {
         candidate: DuplicateCandidate,
         existing: [Transaction],
         window: TimeInterval = AppConfiguration.duplicateTimeWindow,
+        maxAge: TimeInterval = max(AppConfiguration.duplicateTimeWindow * 24, 3600),
         now: Date = Date()
     ) -> DuplicateMatch? {
         let normalizedMerchant = CategoryClassifier.normalize(candidate.merchant)
@@ -51,7 +52,7 @@ enum DuplicateDetector {
                   item.platform == candidate.platform else { continue }
             let delta = abs(item.transactionDate.timeIntervalSince(candidate.transactionDate))
             let age = abs(now.timeIntervalSince(item.createdAt))
-            if delta <= window && age <= max(window * 24, 3600) {
+            if delta <= window && age <= maxAge {
                 return DuplicateMatch(transactionID: item.id, reason: .composite)
             }
         }

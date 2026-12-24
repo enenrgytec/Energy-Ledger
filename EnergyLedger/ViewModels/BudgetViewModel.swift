@@ -2,89 +2,122 @@ import Foundation
 import SwiftData
 import SwiftUI
 
-struct BudgetUsage: Identifiable {
-    let id: UUID
-    let budget: Budget
-    let used: Decimal
-    let remaining: Decimal
-    let ratio: Double
-    let isOver: Bool
-}
-
 @MainActor
 final class BudgetViewModel: ObservableObject {
-    @Published var usages: [BudgetUsage] = []
+    @Published var selectedMonth: Date = Date()
+    @Published var snapshot: MonthlyBudgetSnapshot?
+    @Published var categoryBudgets: [CategoryBudgetSnapshot] = []
+    @Published var history: [MonthlyBudgetSnapshot] = []
     @Published var categories: [Category] = []
-    @Published var monthExpense: Decimal = 0
-    @Published var monthBudget: Decimal = 0
+    @Published private var monthCategoryBudgets: [CategoryBudget] = []
 
     private var context: ModelContext?
 
     func bind(_ context: ModelContext) {
         self.context = context
         CategoryRepository.ensureDefaults(in: context)
+        selectedMonth = startOfMonth(Date())
+        refresh()
+    }
+
+    var selectedYear: Int { Calendar.current.component(.year, from: selectedMonth) }
+    var selectedMonthNumber: Int { Calendar.current.component(.month, from: selectedMonth) }
+
+    func changeMonth(by offset: Int) {
+        if let next = Calendar.current.date(byAdding: .month, value: offset, to: selectedMonth) {
+            selectedMonth = startOfMonth(next)
+            refresh()
+        }
+    }
+
+    func goToCurrentMonth() {
+        selectedMonth = startOfMonth(Date())
         refresh()
     }
 
     func refresh() {
         guard let context else { return }
-        let budgets = (try? context.fetch(FetchDescriptor<Budget>())) ?? []
-        let transactions = TransactionRepository.fetchAll(in: context)
+        let now = Date()
+        let all = TransactionRepository.fetchAll(in: context)
         categories = CategoryRepository.fetchAll(in: context)
+        let budgets = (try? context.fetch(FetchDescriptor<MonthlyBudget>())) ?? []
+        let catBudgets = (try? context.fetch(FetchDescriptor<CategoryBudget>())) ?? []
+        monthCategoryBudgets = catBudgets.filter { $0.year == selectedYear && $0.month == selectedMonthNumber }
 
-        let month = StatisticsService.monthRange()
-        monthExpense = StatisticsService.summarize(transactions: transactions, categories: categories, in: month).totalExpense
-
-        usages = budgets.map { budget in
-            var used: Decimal = 0
-            let range = budget.startDate...budget.endDate
-            for t in transactions where StatisticsService.isCounted(t) && range.contains(t.transactionDate) {
-                if let cid = budget.categoryID {
-                    if t.categoryID == cid && t.type == .expense { used += t.amount }
-                    if t.type == .refund && t.relatedTransactionID != nil { used -= t.amount }
-                } else {
-                    if t.type == .expense { used += t.amount }
-                    if t.type == .refund { used -= t.amount }
-                }
-            }
-            let ratio = budget.amount > 0 ? NSDecimalNumber(decimal: used / budget.amount).doubleValue : 0
-            return BudgetUsage(
-                id: budget.id,
-                budget: budget,
-                used: max(0, used),
-                remaining: budget.amount - used,
-                ratio: ratio,
-                isOver: used > budget.amount
-            )
-        }.sorted { $0.budget.categoryID == nil && $1.budget.categoryID != nil }
-
-        monthBudget = usages.first { $0.budget.categoryID == nil }?.budget.amount ?? 0
+        snapshot = FinanceCalculationService.budgetSnapshot(
+            year: selectedYear, month: selectedMonthNumber,
+            transactions: all, budgets: budgets, categoryBudgets: catBudgets,
+            categories: categories, now: now
+        )
+        categoryBudgets = FinanceCalculationService.categoryBudgetSnapshots(
+            year: selectedYear, month: selectedMonthNumber,
+            transactions: all, categoryBudgets: catBudgets, categories: categories
+        )
+        history = FinanceCalculationService.budgetHistory(
+            monthsBack: 6, now: now, transactions: all, budgets: budgets,
+            categoryBudgets: catBudgets, categories: categories
+        )
     }
 
-    func saveBudget(name: String, amount: Decimal, categoryID: UUID?, startDate: Date, endDate: Date, existing: Budget? = nil) {
-        guard let context else { return }
-        if let existing {
-            existing.name = name
+    func setTotalBudget(_ amount: Decimal) {
+        guard let context, amount > 0 else { return }
+        let year = selectedYear
+        let month = selectedMonthNumber
+        let budgets = (try? context.fetch(FetchDescriptor<MonthlyBudget>())) ?? []
+        if let existing = budgets.first(where: { $0.year == year && $0.month == month }) {
             existing.amount = amount
-            existing.categoryID = categoryID
-            existing.startDate = startDate
-            existing.endDate = endDate
+            existing.updatedAt = Date()
         } else {
-            context.insert(Budget(name: name, amount: amount, categoryID: categoryID, startDate: startDate, endDate: endDate))
+            context.insert(MonthlyBudget(year: year, month: month, amount: amount))
         }
         try? context.save()
         refresh()
     }
 
-    func delete(_ budget: Budget) {
+    func clearTotalBudget() {
         guard let context else { return }
-        context.delete(budget)
+        let year = selectedYear
+        let month = selectedMonthNumber
+        let budgets = (try? context.fetch(FetchDescriptor<MonthlyBudget>())) ?? []
+        for budget in budgets where budget.year == year && budget.month == month { context.delete(budget) }
         try? context.save()
         refresh()
+    }
+
+    func setCategoryBudget(categoryID: UUID, amount: Decimal) {
+        guard let context else { return }
+        let year = selectedYear
+        let month = selectedMonthNumber
+        let all = (try? context.fetch(FetchDescriptor<CategoryBudget>())) ?? []
+        if amount <= 0 {
+            for budget in all where budget.categoryID == categoryID && budget.year == year && budget.month == month {
+                context.delete(budget)
+            }
+        } else if let existing = all.first(where: { $0.categoryID == categoryID && $0.year == year && $0.month == month }) {
+            existing.amount = amount
+            existing.updatedAt = Date()
+        } else {
+            context.insert(CategoryBudget(categoryID: categoryID, amount: amount, year: year, month: month))
+        }
+        try? context.save()
+        refresh()
+    }
+
+    func removeCategoryBudget(categoryID: UUID) {
+        setCategoryBudget(categoryID: categoryID, amount: 0)
+    }
+
+    func categoryBudgetAmount(for categoryID: UUID) -> Decimal {
+        monthCategoryBudgets.first { $0.categoryID == categoryID }?.amount ?? 0
     }
 
     func categoryName(for id: UUID?) -> String {
         guard let id else { return "月度总预算" }
         return categories.first { $0.id == id }?.name ?? "分类预算"
+    }
+
+    private func startOfMonth(_ date: Date) -> Date {
+        let comps = Calendar.current.dateComponents([.year, .month], from: date)
+        return Calendar.current.date(from: comps) ?? date
     }
 }

@@ -4,40 +4,44 @@ import Charts
 struct DashboardView: View {
     @Environment(\.modelContext) private var context
     @ObservedObject var settings: SettingsViewModel
+    var onOpenBudget: () -> Void = {}
     @StateObject private var vm = DashboardViewModel()
     @State private var showSettings = false
+
+    private let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日 HH:mm"
+        return f
+    }()
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     heroCard
-                    quickStats
-                    pendingBanner
+                    budgetCard
+                    reviewBanner
                     trendCard
                     recentCard
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
                 .padding(.top, 4)
-                .padding(.bottom, 24)
+                .padding(.bottom, 28)
             }
             .background(AppTheme.appBackground.ignoresSafeArea())
             .navigationTitle(AppConfiguration.appName)
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showSettings = true
-                    } label: {
+                    Button { showSettings = true } label: {
                         Image(systemName: "gearshape")
                             .foregroundStyle(AppTheme.energyBlue)
                     }
                     .accessibilityLabel("设置")
                 }
             }
-            .sheet(isPresented: $showSettings) {
-                SettingsView(settings: settings)
-            }
+            .sheet(isPresented: $showSettings) { SettingsView(settings: settings) }
             .refreshable {
                 vm.refresh()
                 settings.refresh()
@@ -47,71 +51,152 @@ struct DashboardView: View {
     }
 
     private var heroCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("本月支出")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(AppTheme.secondaryText)
                 Spacer()
-                Image(systemName: "flame.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(AppTheme.energyBlue)
+                Label("本月结余 \(MoneyFormatter.string(vm.monthBalance))", systemImage: "chart.line.uptrend.xyaxis")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(vm.monthBalance >= 0 ? AppTheme.incomeGreen : AppTheme.expenseRed)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
-            AmountText(amount: vm.monthExpense, type: .expense, showSign: false)
-                .font(.system(.largeTitle, design: .rounded).weight(.bold))
-            Text("让每一笔消费，都自动留下记录。")
-                .font(.caption)
-                .foregroundStyle(AppTheme.secondaryText)
+            Text(MoneyFormatter.string(vm.monthExpense))
+                .font(.system(size: 38, weight: .bold, design: .rounded))
+                .foregroundStyle(AppTheme.primaryText)
+                .minimumScaleFactor(0.65)
+                .lineLimit(1)
+            HStack(spacing: 10) {
+                miniMetric(title: "本月收入", value: MoneyFormatter.string(vm.monthIncome), color: AppTheme.incomeGreen)
+                miniMetric(title: "本月结余", value: MoneyFormatter.string(vm.monthBalance), color: vm.monthBalance >= 0 ? AppTheme.primaryText : AppTheme.expenseRed)
+                miniMetric(title: "今日支出", value: MoneyFormatter.string(vm.todayExpense), color: AppTheme.primaryText)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20)
+        .padding(18)
         .glassSurface()
     }
 
-    private var quickStats: some View {
-        HStack(spacing: 10) {
-            statCell(title: "本月收入", amount: vm.monthIncome, type: .income)
-            statCell(title: "本月结余", amount: vm.monthBalance, type: vm.monthBalance >= 0 ? .income : .expense)
-            statCell(title: "今日支出", amount: vm.todayExpense, type: .expense, showSign: false)
-        }
-    }
-
-    private func statCell(title: String, amount: Decimal, type: TransactionType, showSign: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func miniMetric(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(AppTheme.secondaryText)
-            AmountText(
-                amount: amount,
-                type: type,
-                style: .system(.subheadline, design: .rounded).weight(.semibold),
-                showSign: showSign
-            )
-            .minimumScaleFactor(0.7)
-            .lineLimit(1)
+            Text(value)
+                .font(.system(.footnote, design: .rounded).weight(.semibold))
+                .foregroundStyle(color)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .glassSurface(cornerRadius: AppTheme.compactRadius)
+    }
+
+    private var budgetCard: some View {
+        Button(action: onOpenBudget) {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack {
+                    Label("本月预算", systemImage: "gauge.with.dots.needle.50percent")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.primaryText)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
+                if let budget = vm.budget, budget.hasBudget {
+                    budgetContent(budget)
+                } else {
+                    budgetEmptyContent
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .glassSurface()
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
-    private var pendingBanner: some View {
+    private func budgetContent(_ budget: MonthlyBudgetSnapshot) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(MoneyFormatter.string(budget.spent))
+                .font(.system(.title2, design: .rounded).weight(.bold))
+                .foregroundStyle(budget.status == .over || budget.status == .usedUp ? AppTheme.expenseRed : AppTheme.primaryText)
+            Text("/ \(MoneyFormatter.string(budget.totalBudget))")
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.secondaryText)
+            Spacer()
+            Text(String(format: "%.1f%%", budget.usageRatio * 100))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppTheme.budgetColor(budget.status))
+                .monospacedDigit()
+        }
+        BudgetProgressBar(ratio: budget.usageRatio, color: AppTheme.budgetColor(budget.status))
+        HStack(spacing: 8) {
+            budgetFact("剩余预算", MoneyFormatter.string(budget.remaining), color: budget.remaining < 0 ? AppTheme.expenseRed : AppTheme.primaryText)
+            budgetFact("每日基础", MoneyFormatter.string(budget.dailyBaseBudget), color: AppTheme.primaryText)
+            budgetFact("今日剩余", MoneyFormatter.string(budget.todayRemaining), color: budget.todayRemaining < 0 ? AppTheme.expenseRed : AppTheme.primaryText)
+        }
+        Text(budget.statusText)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(AppTheme.budgetColor(budget.status))
+    }
+
+    private var budgetEmptyContent: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "plus.circle.fill")
+                .foregroundStyle(AppTheme.energyBlue)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("设置本月预算")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppTheme.primaryText)
+                Text("自动计算每日预算、剩余可用金额与超支提醒")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
+            Spacer()
+        }
+    }
+
+    private func budgetFact(_ title: String, _ value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            Text(value)
+                .font(.system(.caption, design: .rounded).weight(.semibold))
+                .foregroundStyle(color)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var reviewBanner: some View {
         if vm.pendingCount > 0 {
             NavigationLink {
-                PendingQueueView(settings: settings)
+                ReviewCenterView(settings: settings)
             } label: {
-                HStack {
+                HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                    Text("\(vm.pendingCount) 笔账单需要核对")
-                        .font(.subheadline.weight(.medium))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(vm.pendingCount) 笔账单待核实")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(AppTheme.primaryText)
+                        Text("已保存并计入可确认统计，点击核对或修改")
+                            .font(.caption2)
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
-                .padding(14)
+                .padding(12)
                 .glassSurface(cornerRadius: AppTheme.compactRadius)
             }
             .buttonStyle(.plain)
@@ -119,32 +204,29 @@ struct DashboardView: View {
     }
 
     private var trendCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("近 7 日消费趋势")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("近 7 日消费趋势").font(.headline).foregroundStyle(AppTheme.primaryText)
+                Spacer()
+                Text("真实支出").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            }
             if vm.points.isEmpty || vm.points.allSatisfy({ $0.expense == 0 }) {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.bar")
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(AppTheme.secondaryText)
-                    Text("暂无消费记录")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(AppTheme.primaryText)
-                    Text("自动记账后，这里会显示真实消费趋势")
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.secondaryText)
+                    Text("暂无消费记录").font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.primaryText)
+                    Text("自动记账或手动记一笔后，这里会显示真实趋势")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
-                .frame(maxWidth: .infinity, minHeight: 140)
+                .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 Chart(vm.points) { point in
-                    BarMark(
-                        x: .value("日期", point.label),
-                        y: .value("支出", point.expense)
-                    )
-                    .foregroundStyle(AppTheme.energyBlue)
-                    .cornerRadius(6)
+                    BarMark(x: .value("日期", point.label), y: .value("支出", point.expense))
+                        .foregroundStyle(AppTheme.energyBlue)
+                        .cornerRadius(5)
                 }
-                .frame(height: 140)
+                .frame(height: 132)
                 .chartYAxis { AxisMarks(position: .leading) }
             }
         }
@@ -153,42 +235,19 @@ struct DashboardView: View {
     }
 
     private var recentCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("最近账单")
-                    .font(.headline)
+                Text("最近账单").font(.headline).foregroundStyle(AppTheme.primaryText)
                 Spacer()
-                Text("共 \(vm.recent.count) 笔")
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.secondaryText)
+                Text("最近 \(vm.recent.count) 笔")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
             if vm.recent.isEmpty {
-                EmptyStateView(
-                    icon: "sparkles",
-                    title: "还没有自动记账",
-                    subtitle: "完成快捷指令配置后，双击背板即可无感入账"
-                )
+                EmptyStateView(icon: "sparkles", title: "还没有账单", subtitle: "双击背板自动记账，或在账单页点击「记一笔」")
             } else {
                 ForEach(Array(vm.recent.enumerated()), id: \.element.id) { index, tx in
-                    if index > 0 {
-                        Divider().overlay(AppTheme.separator)
-                    }
-                    HStack(spacing: 12) {
-                        Image(systemName: vm.categoryName(for: tx.categoryID).map { categoryIcon($0) } ?? "creditcard")
-                            .font(.subheadline)
-                            .frame(width: 34, height: 34)
-                            .background(AppTheme.energyBlueSoft, in: Circle())
-                            .foregroundStyle(AppTheme.energyBlue)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tx.merchant).font(.subheadline.weight(.medium))
-                            Text("\(vm.categoryName(for: tx.categoryID) ?? "未分类") · \(tx.platform ?? "未知平台")")
-                                .font(.caption)
-                                .foregroundStyle(AppTheme.secondaryText)
-                        }
-                        Spacer()
-                        AmountText(amount: tx.amount, type: tx.type)
-                    }
-                    .padding(.vertical, 6)
+                    if index > 0 { Divider().overlay(AppTheme.separator) }
+                    recentRow(tx)
                 }
             }
         }
@@ -196,7 +255,53 @@ struct DashboardView: View {
         .glassSurface()
     }
 
-    private func categoryIcon(_ name: String) -> String {
-        CategoryRepository.defaultSeeds.first { $0.name == name }?.icon ?? "tag"
+    private func recentRow(_ tx: Transaction) -> some View {
+        let category = vm.category(for: tx.categoryID)
+        return HStack(spacing: 10) {
+            Image(systemName: category?.icon ?? "creditcard")
+                .font(.subheadline)
+                .frame(width: 34, height: 34)
+                .background(AppTheme.energyBlueSoft, in: Circle())
+                .foregroundStyle(AppTheme.energyBlue)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(tx.merchant).font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                    if tx.verificationStatus == .needsReview {
+                        Text("待核实").font(.caption2).foregroundStyle(.orange)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.12), in: Capsule())
+                    }
+                }
+                Text("\(category?.name ?? "未分类") · \(timeFormatter.string(from: tx.transactionDate))")
+                    .font(.caption2).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if tx.hasAmount {
+                AmountText(amount: tx.amount, type: tx.type)
+            } else {
+                Text("金额待补充").font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .padding(.vertical, 5)
+    }
+}
+
+struct BudgetProgressBar: View {
+    let ratio: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(AppTheme.separator.opacity(0.55))
+                Capsule()
+                    .fill(color)
+                    .frame(width: max(ratio > 0 ? 5 : 0, min(1, max(0, ratio)) * geo.size.width))
+            }
+        }
+        .frame(height: 7)
+        .accessibilityElement()
+        .accessibilityLabel("预算使用进度")
+        .accessibilityValue(String(format: "%.0f%%", ratio * 100))
     }
 }

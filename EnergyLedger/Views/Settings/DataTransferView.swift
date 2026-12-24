@@ -29,12 +29,31 @@ struct DataTransferView: View {
                 }
             }
             Section("导入") {
+                NavigationLink {
+                    ExcelImportView()
+                } label: {
+                    Label("导入 Excel（XLSX）账单", systemImage: "tablecells")
+                }
                 Button("从 CSV 导入账单") {
                     showImporter = true
                 }
-                Text("导入时逐行校验金额（Decimal）、类型与日期，非法行自动跳过。")
+                Text("Excel 导入支持自动识别表头、手动字段映射、预览与去重；CSV 导入逐行校验金额（Decimal）、类型与日期，非法行自动跳过。")
                     .font(.caption)
                     .foregroundStyle(AppTheme.secondaryText)
+            }
+            let records = TransactionRepository.fetchImportRecords(in: context)
+            if !records.isEmpty {
+                Section("最近导入记录") {
+                    ForEach(records.prefix(8)) { record in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(record.fileName).font(.subheadline.weight(.medium)).lineLimit(1)
+                            Text("\(record.sheetName ?? "工作表") · 总 \(record.totalRows) / 成功 \(record.successRows) / 重复 \(record.duplicateRows) / 异常 \(record.failedRows)")
+                                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                            Text(DateFormatter.localizedString(from: record.importDate, dateStyle: .short, timeStyle: .short))
+                                .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                        }
+                    }
+                }
             }
             if let message {
                 Section { Text(message).font(.subheadline) }

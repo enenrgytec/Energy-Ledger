@@ -25,6 +25,15 @@ enum AppTheme {
         case .refund: return incomeGreen
         case .expense: return primaryText
         case .transfer: return secondaryText
+        case .unknown: return secondaryText
+        }
+    }
+
+    static func budgetColor(_ status: BudgetHealth) -> Color {
+        switch status {
+        case .normal: return energyBlue
+        case .warning: return .orange
+        case .usedUp, .over: return expenseRed
         }
     }
 

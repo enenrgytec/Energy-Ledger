@@ -11,6 +11,11 @@ enum PersistenceController {
         Transaction.self,
         Category.self,
         Budget.self,
+        MonthlyBudget.self,
+        CategoryBudget.self,
+        MerchantRule.self,
+        UserClassificationRule.self,
+        ImportRecord.self,
         Account.self,
         PendingTransaction.self,
         CategoryPreference.self

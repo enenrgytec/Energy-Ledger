@@ -1,8 +1,7 @@
 import Foundation
-import SwiftData
 
 enum StatisticsPeriod: String, CaseIterable, Identifiable {
-    case day, week, month, year
+    case day, week, month, year, custom
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -10,6 +9,7 @@ enum StatisticsPeriod: String, CaseIterable, Identifiable {
         case .week: return "周"
         case .month: return "月"
         case .year: return "年"
+        case .custom: return "自定义"
         }
     }
 }
@@ -39,115 +39,85 @@ struct StatisticsSummary {
     let maxSingleExpense: Transaction?
     let averageDailyExpense: Decimal
     let transactionCount: Int
+    let topMerchants: [FinanceMerchantStat]
+    let topExpenseCategoryCount: Int
 }
 
-/// 统计口径：
-/// - 仅计入已入账 / 已退款状态，排除失败、待处理、待确认。
-/// - 退款从支出中扣减，且不计入收入，避免重复计算。
-/// - Decimal 用于全部金额汇总；Double 仅在生成图表坐标时转换。
+/// 统计门面：所有金额口径委托给 FinanceCalculationService，不再维护第二套计算逻辑。
 enum StatisticsService {
     static func isCounted(_ transaction: Transaction) -> Bool {
-        transaction.status != .failed && transaction.status != .pending && transaction.status != .needsReview
+        FinanceCalculationService.isCounted(transaction)
     }
 
     static func summarize(transactions: [Transaction], categories: [Category], in range: ClosedRange<Date>, calendar: Calendar = .current) -> StatisticsSummary {
-        let filtered = transactions.filter { isCounted($0) && range.contains($0.transactionDate) }
-
-        var expense: Decimal = 0
-        var income: Decimal = 0
-        var refund: Decimal = 0
-        var perExpenseCategory: [UUID: Decimal] = [:]
-        var maxSingle: Transaction?
-        var categoryForTransaction: [UUID: UUID] = [:]
-        for item in transactions where item.categoryID != nil {
-            categoryForTransaction[item.id] = item.categoryID!
+        let finance = FinanceCalculationService.summary(transactions: transactions, categories: categories, in: range, calendar: calendar)
+        let shares = finance.categoryStats.map {
+            CategoryShare(id: $0.id, name: $0.name, icon: $0.icon, color: $0.color, amount: $0.amount, ratio: $0.ratio)
         }
-
-        for t in filtered {
-            switch t.type {
-            case .expense:
-                expense += t.amount
-                if let cid = t.categoryID { perExpenseCategory[cid, default: 0] += t.amount }
-                if maxSingle == nil || t.amount > maxSingle!.amount { maxSingle = t }
-            case .income:
-                income += t.amount
-            case .refund:
-                refund += t.amount
-                expense -= t.amount
-                if let originalID = t.relatedTransactionID,
-                   let originalCategory = categoryForTransaction[originalID] {
-                    perExpenseCategory[originalCategory, default: 0] -= t.amount
-                }
-            case .transfer:
-                break
-            }
-        }
-
-        let shares = sharesFromExpenseCategories(perExpenseCategory, totalExpense: max(0, expense), categories: categories)
-
-        let days = max(1, calendar.dateComponents([.day], from: range.lowerBound, to: range.upperBound).day ?? 1)
         return StatisticsSummary(
-            totalExpense: max(0, expense),
-            totalIncome: income,
-            net: income - max(0, expense),
-            refundTotal: refund,
+            totalExpense: finance.totalExpense,
+            totalIncome: finance.totalIncome,
+            net: finance.net,
+            refundTotal: finance.refundTotal,
             topCategory: shares.first,
-            maxSingleExpense: maxSingle,
-            averageDailyExpense: max(0, expense) / Decimal(days),
-            transactionCount: filtered.count
+            maxSingleExpense: finance.maxSingleExpense,
+            averageDailyExpense: finance.averageDailyExpense,
+            transactionCount: finance.transactionCount,
+            topMerchants: finance.topMerchants,
+            topExpenseCategoryCount: finance.topExpenseCategoryCount
         )
     }
 
-    static func summarizeShares(transactions: [Transaction], categories: [Category], in range: ClosedRange<Date>) -> [CategoryShare] {
-        let result = summarize(transactions: transactions, categories: categories, in: range)
-        return sharesFromExpenseCategories(expenseByCategory(transactions: transactions, in: range),
-                                           totalExpense: result.totalExpense,
-                                           categories: categories)
+    static func summarizeShares(transactions: [Transaction], categories: [Category], in range: ClosedRange<Date>, calendar: Calendar = .current) -> [CategoryShare] {
+        let finance = FinanceCalculationService.summary(transactions: transactions, categories: categories, in: range, calendar: calendar)
+        return finance.categoryStats.map {
+            CategoryShare(id: $0.id, name: $0.name, icon: $0.icon, color: $0.color, amount: $0.amount, ratio: $0.ratio)
+        }
     }
 
-    private static func expenseByCategory(transactions: [Transaction], in range: ClosedRange<Date>) -> [UUID: Decimal] {
-        let filtered = transactions.filter { isCounted($0) && range.contains($0.transactionDate) }
-        var categoryForTransaction: [UUID: UUID] = [:]
-        for item in transactions where item.categoryID != nil {
-            categoryForTransaction[item.id] = item.categoryID!
-        }
-        var result: [UUID: Decimal] = [:]
-        for t in filtered {
-            switch t.type {
-            case .expense:
-                if let cid = t.categoryID { result[cid, default: 0] += t.amount }
-            case .refund:
-                if let original = t.relatedTransactionID,
-                   let cid = categoryForTransaction[original] {
-                    result[cid, default: 0] -= t.amount
-                }
-            default:
-                break
+    /// 统计周期对应的查询区间（含自定义范围）。
+    static func range(for period: StatisticsPeriod, end: Date = Date(), customRange: ClosedRange<Date>? = nil, calendar: Calendar = .current) -> ClosedRange<Date> {
+        switch period {
+        case .day:
+            let start = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -6, to: end) ?? end)
+            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
+            return start...endOfDay
+        case .week:
+            let start = calendar.date(byAdding: .weekOfYear, value: -7, to: calendar.startOfDay(for: end)) ?? end
+            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
+            return start...endOfDay
+        case .month:
+            let start = calendar.date(byAdding: .month, value: -5, to: calendar.startOfDay(for: end)) ?? end
+            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
+            return start...endOfDay
+        case .year:
+            let year = calendar.component(.year, from: end)
+            var comps = DateComponents()
+            comps.calendar = calendar
+            comps.timeZone = calendar.timeZone
+            comps.year = year - 4
+            comps.month = 1
+            comps.day = 1
+            let start = calendar.date(from: comps) ?? end
+            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
+            return start...endOfDay
+        case .custom:
+            if let customRange, customRange.lowerBound <= customRange.upperBound {
+                return customRange
             }
+            let start = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: end)) ?? end
+            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
+            return start...endOfDay
         }
-        return result
     }
 
-    private static func sharesFromExpenseCategories(
-        _ perCategory: [UUID: Decimal],
-        totalExpense: Decimal,
-        categories: [Category]
-    ) -> [CategoryShare] {
-        let names = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
-        return perCategory.filter { $0.value > 0 }.compactMap { id, amount -> CategoryShare? in
-            guard let cat = names[id] else { return nil }
-            return CategoryShare(
-                id: cat.id,
-                name: cat.name,
-                icon: cat.icon,
-                color: cat.color,
-                amount: amount,
-                ratio: totalExpense > 0 ? NSDecimalNumber(decimal: amount / totalExpense).doubleValue : 0
-            )
-        }.sorted { $0.amount > $1.amount }
-    }
-
-    static func chartPoints(transactions: [Transaction], period: StatisticsPeriod, end: Date = Date(), calendar: Calendar = .current) -> [ChartPoint] {
+    static func chartPoints(
+        transactions: [Transaction],
+        period: StatisticsPeriod,
+        end: Date = Date(),
+        customRange: ClosedRange<Date>? = nil,
+        calendar: Calendar = .current
+    ) -> [ChartPoint] {
         let counted = transactions.filter(isCounted)
         let df = DateFormatter()
         df.locale = Locale(identifier: "zh_CN")
@@ -159,14 +129,14 @@ enum StatisticsService {
             return (0..<7).map { offset in
                 let day = calendar.date(byAdding: .day, value: offset, to: start) ?? start
                 let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day
-                return point(for: day..<next, label: df.string(from: day), id: df.string(from: day), counted: counted, calendar: calendar)
+                return point(for: day..<next, label: df.string(from: day), id: df.string(from: day), counted: counted)
             }
         case .week:
             let thisWeek = calendar.dateInterval(of: .weekOfYear, for: end)?.start ?? calendar.startOfDay(for: end)
             return (0..<8).map { offset in
                 let week = calendar.date(byAdding: .weekOfYear, value: offset - 7, to: thisWeek) ?? thisWeek
                 let next = calendar.date(byAdding: .weekOfYear, value: 1, to: week) ?? week
-                return point(for: week..<next, label: df.string(from: week), id: "w\(offset)", counted: counted, calendar: calendar)
+                return point(for: week..<next, label: df.string(from: week), id: "w\(offset)", counted: counted)
             }
         case .month:
             let comps = calendar.dateComponents([.year, .month], from: end)
@@ -174,7 +144,7 @@ enum StatisticsService {
             return (0..<6).map { offset in
                 let month = calendar.date(byAdding: .month, value: offset - 5, to: thisMonth) ?? thisMonth
                 let next = calendar.date(byAdding: .month, value: 1, to: month) ?? month
-                return point(for: month..<next, label: "\(calendar.component(.month, from: month))月", id: "m\(offset)", counted: counted, calendar: calendar)
+                return point(for: month..<next, label: "\(calendar.component(.month, from: month))月", id: "m\(offset)", counted: counted)
             }
         case .year:
             let year = calendar.component(.year, from: end)
@@ -190,18 +160,26 @@ enum StatisticsService {
                       let next = calendar.date(byAdding: .year, value: 1, to: start) else {
                     return ChartPoint(id: "y\(offset)", label: "\(target)", expense: 0, income: 0)
                 }
-                return point(for: start..<next, label: "\(target)", id: "y\(offset)", counted: counted, calendar: calendar)
+                return point(for: start..<next, label: "\(target)", id: "y\(offset)", counted: counted)
             }
+        case .custom:
+            let range = self.range(for: .custom, end: end, customRange: customRange, calendar: calendar)
+            let days = FinanceCalculationService.inclusiveDayCount(in: range, calendar: calendar)
+            let bucketDays = max(1, Int(ceil(Double(days) / 12.0)))
+            var result: [ChartPoint] = []
+            var cursor = calendar.startOfDay(for: range.lowerBound)
+            var index = 0
+            while cursor <= range.upperBound, index < 24 {
+                guard let next = calendar.date(byAdding: .day, value: bucketDays, to: cursor) else { break }
+                result.append(point(for: cursor..<next, label: df.string(from: cursor), id: "c\(index)", counted: counted))
+                cursor = next
+                index += 1
+            }
+            return result
         }
     }
 
-    private static func point(
-        for range: Range<Date>,
-        label: String,
-        id: String,
-        counted: [Transaction],
-        calendar: Calendar
-    ) -> ChartPoint {
+    private static func point(for range: Range<Date>, label: String, id: String, counted: [Transaction]) -> ChartPoint {
         var expense: Decimal = 0
         var income: Decimal = 0
         for t in counted where range.contains(t.transactionDate) {
@@ -209,7 +187,7 @@ enum StatisticsService {
             case .expense: expense += t.amount
             case .refund: expense -= t.amount
             case .income: income += t.amount
-            case .transfer: break
+            default: break
             }
         }
         return ChartPoint(
@@ -220,15 +198,16 @@ enum StatisticsService {
         )
     }
 
+    /// 某个自然日的有效支出（用于消费日历）。
+    static func dailyExpense(transactions: [Transaction], day: Date, calendar: Calendar = .current) -> Decimal {
+        FinanceCalculationService.expenseNet(in: FinanceCalculationService.dayRange(for: day, calendar: calendar), transactions: transactions)
+    }
+
     static func monthRange(for date: Date = Date(), calendar: Calendar = .current) -> ClosedRange<Date> {
-        let interval = calendar.dateInterval(of: .month, for: date)
-            ?? DateInterval(start: calendar.startOfDay(for: date), duration: 30 * 86400)
-        return interval.start...interval.end.addingTimeInterval(-0.001)
+        FinanceCalculationService.monthRange(for: date, calendar: calendar)
     }
 
     static func dayRange(for date: Date = Date(), calendar: Calendar = .current) -> ClosedRange<Date> {
-        let start = calendar.startOfDay(for: date)
-        let end = calendar.date(byAdding: .day, value: 1, to: start)?.addingTimeInterval(-0.001) ?? date
-        return start...end
+        FinanceCalculationService.dayRange(for: date, calendar: calendar)
     }
 }

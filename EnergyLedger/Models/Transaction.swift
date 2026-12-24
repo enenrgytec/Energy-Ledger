@@ -6,6 +6,7 @@ enum TransactionType: String, Codable, CaseIterable, Identifiable {
     case income
     case refund
     case transfer
+    case unknown
 
     var id: String { rawValue }
 
@@ -15,6 +16,16 @@ enum TransactionType: String, Codable, CaseIterable, Identifiable {
         case .income: return "收入"
         case .refund: return "退款"
         case .transfer: return "转账"
+        case .unknown: return "待核实"
+        }
+    }
+
+    /// 参与分类时使用的分类类型。退款/转账/待核实都从支出分类中匹配，绝不因未知而落到收入。
+    var categoryType: CategoryType {
+        switch self {
+        case .income: return .income
+        case .refund: return .income
+        default: return .expense
         }
     }
 }
@@ -31,7 +42,7 @@ enum TransactionStatus: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .posted: return "已入账"
-        case .pending: return "待处理"
+        case .pending: return "待付款"
         case .failed: return "交易失败"
         case .refunded: return "已退款"
         case .needsReview: return "待确认"
@@ -39,10 +50,52 @@ enum TransactionStatus: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 注意：本模型在 EnergyLedger 模块内定义，覆盖 SwiftUI / SwiftData 同名 Transaction 类型。
+enum VerificationStatus: String, Codable, CaseIterable, Identifiable {
+    case confirmed
+    case needsReview
+    case edited
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .confirmed: return "已确认"
+        case .needsReview: return "待核实"
+        case .edited: return "已修改"
+        }
+    }
+}
+
+enum TransactionSourceKind: String, Codable, CaseIterable {
+    case screenshot
+    case excel
+    case manual
+    case other
+
+    var displayName: String {
+        switch self {
+        case .screenshot: return "截图识别"
+        case .excel: return "Excel 导入"
+        case .manual: return "手动记账"
+        case .other: return "其他"
+        }
+    }
+
+    static func from(_ raw: String) -> TransactionSourceKind {
+        let lower = raw.lowercased()
+        if lower.contains("ocr") || lower.contains("截图") || lower.contains("快捷") { return .screenshot }
+        if lower.contains("excel") || lower.contains("xlsx") || lower.contains("导入") { return .excel }
+        if lower.contains("manual") || lower.contains("手动") || lower.contains("人工") { return .manual }
+        return .other
+    }
+}
+
+/// 交易方向与消费分类完全独立：type 只表达钱的方向，categoryID 才表达消费类别。
+/// 新增字段全部为可选或布尔标志，保证旧版本 SwiftData store 可轻量迁移且不丢旧账单。
 @Model
 final class Transaction {
     @Attribute(.unique) var id: UUID
+    /// 金额统一 Decimal。金额缺失时此值为 0 且 hasAmount == false，财务计算会排除该记录，绝不伪装成 0 元正常账单。
     var amount: Decimal
     var type: TransactionType
     var merchant: String
@@ -57,10 +110,42 @@ final class Transaction {
     var status: TransactionStatus
     var isVerified: Bool
 
-    /// 以下字段为识别链路所需的工程扩展（不保留原始截图）
+    /// 识别链路扩展
     var screenshotHash: String?
     var relatedTransactionID: UUID?
     var recognitionConfidence: Double
+
+    /// 2.0 扩展字段（可选存储，兼容旧库）
+    var verificationRaw: String?
+    var amountMissing: Bool?
+    var ocrSummary: String?
+    var reviewReason: String?
+    var productName: String?
+
+    /// 0 = 已确认；1 = 待核实（需要用户关注）；2 = 已确认且已被用户修改
+    var verificationStatus: VerificationStatus {
+        get {
+            if let raw = verificationRaw, let value = VerificationStatus(rawValue: raw) { return value }
+            return status == .needsReview ? .needsReview : .confirmed
+        }
+        set { verificationRaw = newValue.rawValue }
+    }
+
+    /// 金额是否有效。旧版本账单 amountMissing 为 nil，视为有效金额。
+    var hasAmount: Bool {
+        get { !(amountMissing ?? false) }
+        set { amountMissing = !newValue }
+    }
+
+    var sourceKind: TransactionSourceKind { TransactionSourceKind.from(source) }
+
+    var isCountedForFinance: Bool {
+        guard hasAmount, type != .unknown, type != .transfer else { return false }
+        switch status {
+        case .failed, .pending: return false
+        default: return true
+        }
+    }
 
     init(
         id: UUID = UUID(),
@@ -77,12 +162,18 @@ final class Transaction {
         source: String = "OCR",
         status: TransactionStatus = .posted,
         isVerified: Bool = false,
+        hasAmount: Bool = true,
         screenshotHash: String? = nil,
         relatedTransactionID: UUID? = nil,
-        recognitionConfidence: Double = 0
+        recognitionConfidence: Double = 0,
+        verificationStatus: VerificationStatus? = nil,
+        ocrSummary: String? = nil,
+        reviewReason: String? = nil,
+        productName: String? = nil
     ) {
         self.id = id
         self.amount = amount
+        self.amountMissing = !hasAmount
         self.type = type
         self.merchant = merchant
         self.categoryID = categoryID
@@ -98,5 +189,9 @@ final class Transaction {
         self.screenshotHash = screenshotHash
         self.relatedTransactionID = relatedTransactionID
         self.recognitionConfidence = recognitionConfidence
+        self.verificationRaw = (verificationStatus ?? (status == .needsReview ? .needsReview : .confirmed)).rawValue
+        self.ocrSummary = ocrSummary
+        self.reviewReason = reviewReason
+        self.productName = productName
     }
 }

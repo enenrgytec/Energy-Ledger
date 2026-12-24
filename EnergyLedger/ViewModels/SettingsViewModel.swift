@@ -28,8 +28,11 @@ final class SettingsViewModel: ObservableObject {
 
     func refresh() {
         guard let context else { return }
-        pendingCount = TransactionRepository.fetchPending(in: context).count
-        transactionCount = TransactionRepository.fetchAll(in: context).count
+        let legacy = TransactionRepository.fetchPending(in: context).count
+        let all = TransactionRepository.fetchAll(in: context)
+        let review = all.filter { $0.verificationStatus == .needsReview && $0.status != .failed }.count
+        pendingCount = legacy + review
+        transactionCount = all.count
     }
 
     @discardableResult

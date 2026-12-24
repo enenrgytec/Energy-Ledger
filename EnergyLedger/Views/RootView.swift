@@ -7,12 +7,21 @@ struct RootView: View {
     @State private var locked = false
     @State private var selection = RootTab.home.rawValue
     @State private var showSetupGuide = false
+    @AppStorage(AppConfiguration.DefaultsKey.appearance) private var appearance = "system"
+
+    private var preferredScheme: ColorScheme? {
+        switch appearance {
+        case "light": return .light
+        case "dark": return .dark
+        default: return nil
+        }
+    }
 
     var body: some View {
         // 原生 TabView：iOS 26 自动采用系统 Liquid Glass 底栏，
         // 自带正确命中测试、安全区与滚动行为，不再使用悬浮覆盖层。
         TabView(selection: $selection) {
-            DashboardView(settings: settings)
+            DashboardView(settings: settings, onOpenBudget: { selection = RootTab.budget.rawValue })
                 .tabItem { Label(RootTab.home.title, systemImage: RootTab.home.icon) }
                 .tag(RootTab.home.rawValue)
 
@@ -29,6 +38,7 @@ struct RootView: View {
                 .tag(RootTab.budget.rawValue)
         }
         .tint(AppTheme.energyBlue)
+        .preferredColorScheme(preferredScheme)
         .fullScreenCover(isPresented: $locked) {
             AppLockView {
                 locked = false

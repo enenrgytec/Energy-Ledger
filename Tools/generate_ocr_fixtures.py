@@ -89,14 +89,15 @@ def write_png(path, w, h, rgb):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    w, h = 750, 1334
+    # 放大字号，保证 Vision 对点阵字母（尤其 A / F）稳定识别
+    w, h = 1200, 2134
     canvas = bytearray(b"\xff\xff\xff\xff" * (w * h))
     lines = [
-        ("PAYMENT SUCCESSFUL", 60, 190, 5),
-        ("$24.99", 120, 440, 12),
-        ("MERCHANT: BLUE BOTTLE COFFEE", 60, 680, 3),
-        ("2026-12-23 09:15", 80, 820, 4),
-        ("WECHAT PAY", 80, 1040, 4),
+        ("PAYMENT SUCCESSFUL", 90, 300, 8),
+        ("$24.99", 180, 700, 16),
+        ("MERCHANT: BLUE BOTTLE COFFEE", 90, 1150, 6),
+        ("2026-12-23 09:15", 120, 1400, 6),
+        ("WECHAT PAY", 120, 1750, 6),
     ]
     for text, x, y, scale in lines:
         render_text(canvas, w, text, x, y, scale)

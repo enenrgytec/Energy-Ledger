@@ -29,6 +29,9 @@ enum AppConfiguration {
         static let setupGuideShown = "setup_guide_shown"
         static let lastTestSucceeded = "last_manual_test_succeeded"
         static let lastTestDate = "last_manual_test_date"
+        static let defaultMonthlyBudget = "default_monthly_budget"
+        static let budgetWarningThreshold = "budget_warning_threshold"
+        static let appearance = "appearance_mode"
     }
 
     /// 通知标识符

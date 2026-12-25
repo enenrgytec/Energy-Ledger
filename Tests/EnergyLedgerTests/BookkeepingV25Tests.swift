@@ -515,6 +515,100 @@ final class BookkeepingV25Tests: XCTestCase {
         XCTAssertEqual(parsedWhitespace.format, .jsonV1)
     }
 
+    // MARK: - 3b. 真实旧版导出 JSON 兼容（ExportImportService.exportJSON 原样导入）
+
+    func testRealLegacyExportJSONV1WithGroupedAmountsImportsCorrectly() throws {
+        let now = d(2026, 12, 25, 18, 0, 0)
+        let source = try makeContext()
+        source.insert(Category(id: foodID, name: "餐饮美食", icon: "fork.knife", color: "#FF9500",
+                               type: .expense, keywords: ["餐饮"], sortOrder: 0))
+        source.insert(Transaction(
+            id: t1ID, amount: Decimal(string: "1234.56")!, type: .expense, merchant: "大额商户",
+            categoryID: foodID, paymentMethod: "零钱", platform: "微信支付",
+            transactionDate: d(2026, 12, 20, 12, 0, 0), createdAt: d(2026, 12, 20, 12, 0, 5),
+            remark: "真实旧版导出", transactionIdentifier: "OLD-1", source: "OCR",
+            status: .posted, isVerified: true
+        ))
+        source.insert(Transaction(
+            id: t2ID, amount: Decimal(string: "12345.67")!, type: .income, merchant: "某公司",
+            transactionDate: d(2026, 12, 10, 9, 0, 0), createdAt: d(2026, 12, 10, 9, 0, 5),
+            transactionIdentifier: "OLD-2", source: "manual", status: .posted, isVerified: true
+        ))
+        source.insert(Budget(id: legacyBudgetID, name: "年度预算", amount: Decimal(string: "5000.00")!,
+                             categoryID: nil, startDate: d(2026, 1, 1, 0, 0, 0),
+                             endDate: d(2026, 12, 31, 23, 59, 59)))
+        try source.save()
+
+        // 调用项目里仍在使用的旧版导出函数，直接把真实产物喂给导入解析
+        let exported = try ExportImportService.exportJSON(
+            transactions: try fetch(Transaction.self, in: source),
+            categories: try fetch(Category.self, in: source),
+            budgets: try fetch(Budget.self, in: source)
+        )
+        let raw = String(data: exported, encoding: .utf8) ?? ""
+        XCTAssertTrue(raw.contains("OLD-1"))
+        XCTAssertTrue(raw.contains("\"version\""))
+        XCTAssertTrue(raw.contains("transactions") && raw.contains("categories") && raw.contains("budgets"))
+
+        // 金额解析：旧版 MoneyFormatter 可能输出千分位逗号；必须精确解析而不是前缀截断
+        XCTAssertNil(BackupDecimalCodec.decimal("12abc"), "带尾随字符的金额必须判非法，不能静默变成 12")
+        XCTAssertNil(BackupDecimalCodec.decimal("1,234.56"), "严格解析器不接受千分位，由 JSON 导入器先规范化")
+        XCTAssertEqual(JSONImportService.decimalFromBackupText("1,234.56"), Decimal(string: "1234.56"))
+        XCTAssertEqual(JSONImportService.decimalFromBackupText("¥12,345.67"), Decimal(string: "12345.67"))
+        XCTAssertNil(JSONImportService.decimalFromBackupText("12,34"), "不合法的分组必须拒绝")
+        XCTAssertNil(JSONImportService.decimalFromBackupText("12abc"))
+
+        let candidate = try BackupService.parse(data: exported, now: now)
+        XCTAssertEqual(candidate.format, .jsonV1)
+        XCTAssertEqual(candidate.snapshot.transactions.count, 2)
+        XCTAssertEqual(candidate.snapshot.categories.count, 1)
+        XCTAssertEqual(candidate.snapshot.budgets.count, 1)
+        let oldExpense = candidate.snapshot.transactions.first { $0.id == t1ID }
+        XCTAssertEqual(BackupDecimalCodec.decimal(oldExpense?.amount ?? ""), Decimal(string: "1234.56"))
+        XCTAssertEqual(oldExpense?.categoryID, foodID)
+        XCTAssertEqual(oldExpense?.transactionIdentifier, "OLD-1")
+        let oldIncome = candidate.snapshot.transactions.first { $0.id == t2ID }
+        XCTAssertEqual(BackupDecimalCodec.decimal(oldIncome?.amount ?? ""), Decimal(string: "12345.67"))
+        XCTAssertEqual(BackupDecimalCodec.decimal(candidate.snapshot.budgets.first?.amount ?? ""),
+                       Decimal(string: "5000.00"))
+
+        // 明确带千分位的旧版 JSON（模拟历史格式）与非法金额拒绝
+        let grouped: [String: Any] = [
+            "version": 1,
+            "transactions": [[
+                "id": t3ID.uuidString, "amount": "1,234,567.89", "type": "expense",
+                "merchant": "分组金额", "transactionDate": "2026-12-21T10:00:00Z"
+            ]],
+            "budgets": [[
+                "id": legacyBudgetID.uuidString, "name": "分组预算", "amount": "2,000.00",
+                "startDate": "2026-12-01T00:00:00Z", "endDate": "2026-12-31T23:59:59Z"
+            ]]
+        ]
+        let groupedData = try JSONSerialization.data(withJSONObject: grouped)
+        let groupedCandidate = try BackupService.parse(data: groupedData, now: now)
+        XCTAssertEqual(BackupDecimalCodec.decimal(groupedCandidate.snapshot.transactions.first?.amount ?? ""),
+                       Decimal(string: "1234567.89"))
+        XCTAssertEqual(BackupDecimalCodec.decimal(groupedCandidate.snapshot.budgets.first?.amount ?? ""),
+                       Decimal(string: "2000.00"))
+
+        let target = try makeContext()
+        let report = try restore(groupedCandidate, into: target, mode: .replaceAll, defaults: defaultsB,
+                                 safetyDirectory: makeTempDirectory(), now: now)
+        XCTAssertTrue(report.verificationPassed,
+                      "校验项：\(report.verification.map { "\($0.name)=\($0.passed)" })")
+        let restored = try fetch(Transaction.self, in: target).first { $0.id == t3ID }
+        XCTAssertEqual(restored?.amount, Decimal(string: "1234567.89"))
+        XCTAssertEqual(try fetch(Budget.self, in: target).first?.amount, Decimal(string: "2000.00"))
+
+        let malformed = try JSONSerialization.data(withJSONObject: [
+            "version": 1,
+            "transactions": [["id": UUID().uuidString, "amount": "12,34", "type": "expense", "merchant": "x"]]
+        ])
+        if let err = backupError(try BackupService.parse(data: malformed, now: now)) {
+            guard case .invalidRecord = err else { return XCTFail("期望 invalidRecord，实际 \(err)") }
+        }
+    }
+
     // MARK: - 4/5/10-15 + 模拟卸载重装：从应用外部文件完整恢复
 
     func testSimulatedUninstallReinstallRestoresFullLedgerFromExternalBackupFile() throws {

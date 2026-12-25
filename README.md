@@ -65,6 +65,51 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - **每日收支移至日期分组标题右侧**：`TransactionSection` 新增 `expense/income/showsDailyTotals`，`TransactionViewModel.refresh()` 对每个自然日调用 `FinanceCalculationService.dayInterval` → `closedRange` → `summary(transactions:categories:in:calendar:)` 计算（不受筛选影响、空为 ¥0.00、待核实但已入账且方向明确按方向计入、方向未知/转账不计、退款冲减支出、`includeInIncomeExpense` 遵循）；标题行 `HStack` 左「12月25日 星期五」、右「收入 ¥…（绿） 支出 ¥…（红）」，单行、日期 `layoutPriority(1)` 优先完整、金额 `minimumScaleFactor(0.6)` 可缩不换行；「按金额排序」分组 `showsDailyTotals = false`。
 - **统一财务计算逻辑**：首页趋势与今日/月统计、账单每日汇总、统计页、预算页全部调用 `FinanceCalculationService` 同一口径；测试断言同一天账单列表支出 = 统计页支出 = 预算口径支出 = 首页趋势数据点。
 
+## 2.5 升级要点（完整备份 `.energybackup` 与数据恢复系统；图标改为裁剪参考图）
+
+### 图标
+- 2.5 起 `Tools/make_app_icon.py` 不再程序化绘制：读取 `Tools/assets/appicon_reference.png`（用户提供的液态玻璃 ¥ 参考图，1254×1254），按实测玻璃外沿 `CROP_BOX = (75, 65, 1175, 1190)` 裁剪 → LANCZOS 缩放 1024×1024 满幅不透明 RGB；参考图大圆角裁切后露出的浅色背景/白边由 `_corner_mask`（与画布边缘 4 邻域连通的 `min>200 && chroma<45` 像素）识别，仅在四角 `CORNER_ZONE = 320` 内用沿 1440 个角度扫描得到的最外玻璃边界做径向镜像填充（玻璃本体颜色延续到四角）。产出 `AppIcon.png` 1024×1024 RGB、922,164 字节；模拟器主屏 `ui_home.png` 可见无白角、无预加圆角白边的新图标。
+
+### 数据资产清单（实测源码盘点，不只 Transaction）
+| 资产 | 位置 / 键 | 是否进入 `.energybackup` |
+|---|---|---|
+| SwiftData 11 个实体 | `Transaction`（28 个存储字段）、`Category`、`Budget`、`MonthlyBudget`、`CategoryBudget`、`MerchantRule`、`UserClassificationRule`、`ImportRecord`、`Account`、`PendingTransaction`、`CategoryPreference` | ✅ 全部 DTO 完整序列化（含 UUID、关联 ID、全部非 UI 字段） |
+| 业务偏好（UserDefaults 11 项） | `auto_book_enabled`、`success_notification_enabled`、`budget_alert_enabled`、`daily_summary_enabled`、`monthly_report_enabled`、`default_currency`、`default_monthly_budget`、`budget_warning_threshold`、`appearance_mode`、`setup_completed`、`setup_guide_shown` | ✅ `BackupSettings`（全可选字段，缺失保留当前值；阈值钳制 0.5~0.95；外观仅接受 system/light/dark） |
+| 非业务运行态（UserDefaults 2 项） | `last_manual_test_succeeded`、`last_manual_test_date` | ❌ 不迁移（非用户偏好） |
+| Keychain | `pending_screenshot_key`（待处理截图 AES 密钥）、`app_lock_enabled`（Face ID 锁） | ❌ 明确不迁移；恢复后提示需重新配置/授权 |
+| 附件 | 仅 `PendingTransaction.screenshotData`（AES-256-GCM 密文）；写入 `attachments/images/pending-<uuid>.bin` | ✅ 字节完整打包；`audio/`、`documents/` 当前不存在引用，恒为空（manifest 如实记 0） |
+| 原始截图 / 语音 / OCR 凭证 | 识别成功的原始截图不保留、语音不落盘、OCR 无外部凭证文件 | ❌ 无文件可备份，界面与文档如实说明，不冒充包含 |
+| 其他 | 无 `PaymentMethod` 模型、无自定义标签模型；旧 `ExportImportService.exportJSON`（v1 子集）保留源码，旧版无导入入口 | 旧版 JSON 由 `JSONImportService` 兼容导入 |
+
+### 备份格式 `.energybackup`（ZIP；纯手写 STORE 写入器 + SHA-256 全量校验）
+- 结构：`manifest.json`（`backupFormatVersion / appName / appVersion / databaseSchemaVersion / backupCreatedAt / currency / dataRecordCounts / attachmentCounts`）、`data.json`（`BackupDataDocument`：11 类 DTO + `settings`，金额用 POSIX Decimal 字符串精确表示，UUID 原样保留）、`attachments/{images,audio,documents}/`、`checksums.json`（`algorithm = SHA-256` + 每个文件 SHA-256）。
+- 导入校验顺序（任一步失败即拒绝并给出中文原因，不触库）：ZIP 安全解包（限 4096 条目 / 64MB 单条目 / 256MB 总量，拒绝 `..` 与绝对路径，跳过目录条目）→ 必含 `checksums.json / manifest.json / data.json` → 逐条 SHA-256 比对（篡改 `checksumMismatch(path)`、未登记文件 `unexpectedFile(path)`、缺失 `missingFile(path)`）→ 格式版本必须为 1、数据库结构版本 1（`unsupportedBackupVersion / unsupportedSchemaVersion`）→ 解码 `data.json` → 附件仅允许三类前缀且被引用的附件必须存在 → manifest 记录数与附件计数必须与内容一致（`manifestMismatch`）→ `BackupService.validate`（各实体 ID 唯一、同月预算 / 同月同分类预算唯一、金额 / 类型 / 状态合法、待处理引用附件存在；悬空关联仅警告）。
+
+### 恢复流程与两种模式
+- 流程：选择文件 → `fileImporter`（`.energybackup` 或 `.json`）→ 读取（security-scoped）→ 识别格式 → 解压 / 校验 / 解析 → **恢复预览**（备份创建时间、应用版本、账单/收入/支出/转账/退款/分类/预算/商户规则/附件/待处理/账户/导入记录/偏好数量）→ 选择模式与策略 → 用户点「开始恢复」→ 执行 → 10 项自动验证 → 成功报告；`importFile` 仅 `preview = candidate`，绝不选择即覆盖。
+- **A 完整覆盖**：校验 → 自动用当前数据创建安全备份（`ApplicationSupport/EnergyLedgerBackups/EnergyLedger-Safety-*.energybackup`，同秒多次恢复自动追加 `-2` 等序号不覆盖旧安全备份）→ 同一 `ModelContext` 内删除 11 类实体并插入备份全部记录（保留 UUID）→ `context.save()` 一次提交，失败 `context.rollback()` 并抛「恢复失败，原始数据库已保留」→ 仅覆盖模式写回可移植设置 → 刷新统计/预算并广播 `.ledgerTransactionsDidChange`。
+- **B 合并导入**：分类按 UUID 去重，同名同类型不同 UUID 复用现有 ID 并把账单/预算/规则/偏好中的引用重映射（`remappedCategoryCount`）；账单按 UUID + `transactionIdentifier`（去首尾空白）辅助去重，编号冲突时也可通过 `transactionAlias` 将备份账单映射到现有账单（保留现有 UUID）并修正 `relatedTransactionID`；旧版 Budget 按 UUID；MonthlyBudget 按 UUID / 年月；CategoryBudget 按 UUID / 年月分类；商户规则按 UUID；学习规则按 UUID / 归一化商户；导入记录/账户按 UUID；待处理按 UUID 并恢复加密截图；分类偏好按小写去空白商户。冲突策略：`keepExisting`（保留现有，计 skipped）或 `preferBackup`（用备份字段更新现有，保留现有 ID / 唯一键，计 updated）；不删除无关新账单、不修改当前设置（报告与 warnings 明示）。
+- 恢复后自动验证 10 项：账单数量、分类数量、预算数量、商户与分类规则数量、账户/导入记录/偏好数量、收支结构、附件数量、数据关联关系（悬空引用=0）、统计重建（`FinanceCalculationService.summary` 与 `expenseNet/incomeTotal` 一致）、预算重建（`budgetSnapshot.spent == budgetExpenseNet` 且分类预算分类有效，另输出分类预算快照供测试核对）。
+- 旧版 JSON 兼容：`JSONImportService` 识别 v1（仅 `transactions/categories/budgets` 子集）与 v2（完整数据 + settings）、兼容顶层 `data` 包裹与前置空白、日期接受 ISO8601（带/不带小数秒）或 Unix 时间戳、金额接受字符串或数字；缺失 `id` 生成新 UUID 并警告、非法 `status/category type/account type` 回退并警告、`isVerified` 缺省 true、`type` 缺省 expense、`source` 缺省 OCR；关键字段非法（金额、交易类型、预算 ID/起止日期、年月、非法 UUID）抛 `invalidRecord` / `duplicateIdentifier` 拒绝；`version > 2` 抛 `unsupportedJSONVersion`。独立导出 `EnergyLedger-JSON-<stamp>.json`（v2）带 `note` 明示不含附件。
+
+### 界面
+- 设置新增「数据管理」分区：「备份与恢复」（`BackupRestoreView`）与「导入 Excel / CSV 与导入记录」；`PrivacySettingsView` 与 `DataTransferView` 也提供「备份与恢复」入口；「账单管理」保留分类/商户规则/导入 Excel/默认货币。
+- `BackupRestoreView`：备份区（创建完整备份、导出 JSON、进度、上次备份时间/文件名/大小/记录数/保存状态——持久化在 `energyledger.backup.meta.*` 独立元数据键，不随备份迁移）、当前待备份数量、恢复区（导入完整备份 `.energybackup`、导入旧版 JSON、进度与流程说明）、恢复方式说明、安全提示（「备份文件请保存在「文件」App、iCloud Drive 或其他 App 沙盒之外的位置。卸载应用前…」）；导出走系统 `.fileExporter`（用户可选 iCloud Drive / 文件 App，不只写沙盒），取消保存（`NSUserCancelledError` / 3072）不报错并如实更新状态。
+- 预览/恢复单页 sheet：备份信息 + 12 项预览统计 + notes/warnings + 模式分段控件（完整覆盖 / 合并）+ 合并冲突策略（保留现有数据（推荐）/ 以备份为准）+ 覆盖高风险提示 + 进度 + 失败原因与「重试恢复」+ 恢复报告（写入统计、附件与设置、10 项验证逐项、本月支出/收入/预算已用、warnings、需重新配置的事项）；恢复中禁止下滑关闭。
+- `Info.plist` 新增 `UTExportedTypeDeclarations`（`com.energyledger.energybackup`，conformsTo `public.zip-archive` / `public.data`，扩展名 `energybackup`，MIME `application/x-energybackup`）与 `CFBundleDocumentTypes`。
+
+### 2.5 验收证据（云端实际运行）
+- 静态验收：`python Tools/validate_project.py` **72/72 PASS**；`--self-test` 反面探针 **47/47 可证伪**（新增 2.5 探针：UTType 删除、扩展名退回 json、禁用 SHA-256 校验、删除 rollback、禁用安全备份、导入即覆盖绕过预览、删除设置入口、删除 2.5 测试套件，及图标裁剪参考/裁剪框/旧装饰探针）。
+- 云端单测（run `51797856000`，提交 `e18d4433a7`）：**141 tests / 0 failures**、`** TEST SUCCEEDED **`；`BookkeepingV25Tests` 13 个用例全部通过（完整备份打包、JSON v2 导出、旧版 JSON v1 兼容与非法样本、模拟卸载重装外部文件恢复、完整覆盖 + 安全备份 + 二次覆盖、合并 UUID/唯一编号去重与两策略、同名分类别名重映射 + 规则/预算引用、重复导入幂等、损坏/缺文件/多余文件/附件缺失/manifest 不一致拒绝、不兼容版本拒绝、恢复失败保护原库不变、设置捕获写回）。测试修复过程中发现并修复真实缺陷：`BackupArchive.unpack` 误把 `checksums.json` 自身当多余条目（原单测全部因此报 `unexpectedFile("checksums.json")`）；`BackupLocalStore.saveSafetyBackup` 同秒多次恢复会覆盖旧安全备份（现自动追加序号）。
+- 云端 UI/模拟器（run `51797856000`）：单元测试后模拟器构建通过，启动截图 `ui_dark.png 420,763 B`、`ui_light.png 560,602 B`、`ui_home.png 3,753,425 B`；主屏截图中 Energy 记账图标为裁剪后的玻璃 ¥（无白角）。
+- 云端未签名 IPA（run `51798603050`，提交 `e18d4433a7`）：`** BUILD SUCCEEDED **`，`build/EnergyLedger-unsigned.ipa` **3,573,636 字节**；21 条目，`AppIcon60x60@2x.png` 36,049 B、`AppIcon76x76@2x~ipad.png` 53,899 B、`Assets.car` 1,694,584 B；`Info.plist` 含 `com.energyledger.energybackup` 导出类型与文档类型；IPA 不含测试代码。
+
+### 2.5 诚实边界（未验证项）
+- **模拟卸载重装**为单元测试级模拟：容器 A 生成备份写入临时“外部文件”目录 → 销毁旧上下文 → 新建空内存容器与全新 UserDefaults（等价于清空数据库的新安装）→ 从文件读取恢复并核对全部实体/UUID/附件/设置/统计/预算。**未在模拟器/真机上实际卸载 App 再点击系统文件选择器选文件**，iCloud Drive 保存与系统 `.fileExporter/.fileImporter` 弹窗交互未做 UI 自动化点击验证（仅通过 `fileExporter/fileImporter` 静态接线与单元级 `BackupService` 路径验证）。
+- 恢复后设置写回使用 UserDefaults 测试套件验证；App 实际运行使用 `.standard`，`BackupService` 代码路径相同。
+- 真机 Face ID/钥匙串、系统权限与快捷指令重新配置仅做文案提示，按设计不迁移。
+- 未签名 IPA 无法安装到未越狱真机；真机自签安装后的卸载重装未执行。
+
 ## 编译与运行
 
 1. 在 **macOS + Xcode 15.0+**（推荐 Xcode 16+ / iOS 26 SDK 以获得 Liquid Glass）打开 `EnergyLedger.xcodeproj`。

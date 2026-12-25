@@ -89,6 +89,12 @@ enum BackupDecimalCodec {
     static func decimal(_ text: String) -> Decimal? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        // 仅接受标准十进制写法（可选正负号与科学计数法）；不做前缀截断。
+        // "12abc" / "1,234.56" 这类字符串必须判为非法，不能静默变成 12 / 1。
+        guard trimmed.range(of: #"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$"#,
+                            options: .regularExpression) != nil else {
+            return nil
+        }
         return Decimal(string: trimmed, locale: posix) ?? Decimal(string: trimmed)
     }
 }

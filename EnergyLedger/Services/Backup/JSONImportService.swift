@@ -454,7 +454,7 @@ enum JSONImportService {
     static func decimalString(_ value: Any?) -> String? {
         guard let value, !(value is NSNull) else { return nil }
         if let string = value as? String {
-            guard let decimal = BackupDecimalCodec.decimal(string) else { return nil }
+            guard let decimal = decimalFromBackupText(string) else { return nil }
             return BackupDecimalCodec.string(decimal)
         }
         if let number = value as? NSNumber {
@@ -462,6 +462,22 @@ enum JSONImportService {
             return BackupDecimalCodec.string(decimal)
         }
         return nil
+    }
+
+    /// 旧版 v1 导出的金额由 `MoneyFormatter.string(amount, showSymbol: false)` 生成，
+    /// ≥ 1000 时带千分位逗号（例如 `"1,234.56"`）并可能带货币符号。
+    /// 这里只去掉严格成组的千分位逗号，再交给严格的 Decimal 解析；非法写法返回 nil。
+    static func decimalFromBackupText(_ raw: String) -> Decimal? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        for symbol in ["HK$", "¥", "￥", "$", "€", " "] {
+            text = text.replacingOccurrences(of: symbol, with: "")
+        }
+        if text.contains(","),
+           text.range(of: #"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$"#, options: .regularExpression) != nil {
+            text = text.replacingOccurrences(of: ",", with: "")
+        }
+        return BackupDecimalCodec.decimal(text)
     }
 
     static func intValue(_ value: Any?) -> Int? {

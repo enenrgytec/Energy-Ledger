@@ -214,10 +214,27 @@ def run_checks(root):
           "UIColor { traits in" in swift.get(f"{APP}/App/AppTheme.swift", ""), "dynamic light/dark colors")
     check("RootView uses native TabView",
           "TabView(selection:" in swift.get(f"{APP}/Views/RootView.swift", ""), "native tab bar hit-testing")
-    icon = os.path.join(root, APP, "Resources", "Assets.xcassets", "AppIcon.appiconset", "AppIcon.png")
+    # 2.5 图标：采用用户提供的 Xcode 图标资产包（AppIcon.appiconset/EnergyLedger_AppIcon_1024.png），
+    # 不再程序化绘制或裁剪参考图；Contents.json 必须只引用这一张 1024 不透明 RGB 图标。
+    appicon_dir = os.path.join(root, APP, "Resources", "Assets.xcassets", "AppIcon.appiconset")
+    appicon_contents_path = os.path.join(appicon_dir, "Contents.json")
+    icon_asset_name = ""
+    icon_contents_ok = False
+    try:
+        with open(appicon_contents_path, encoding="utf-8") as f:
+            appicon_contents = json.load(f)
+        images = appicon_contents.get("images", [])
+        if len(images) == 1:
+            icon_asset_name = images[0].get("filename", "")
+            icon_contents_ok = (images[0].get("size") == "1024x1024"
+                                and images[0].get("platform") == "ios"
+                                and images[0].get("idiom") == "universal")
+    except Exception:
+        icon_contents_ok = False
+    icon = os.path.join(appicon_dir, icon_asset_name) if icon_asset_name else ""
     icon_ok = False
     icon_opaque = False
-    if os.path.exists(icon):
+    if icon and os.path.isfile(icon):
         with open(icon, "rb") as f:
             head = f.read(26)
         if head[:8] == b"\x89PNG\r\n\x1a\n":
@@ -225,30 +242,14 @@ def run_checks(root):
             icon_ok = (w, h) == (1024, 1024)
             # PNG IHDR color type: 2 = truecolor RGB（无 alpha，整张不透明）→ 无透明背景、无预加圆角白边
             icon_opaque = icon_ok and head[25] == 2
-    check("AppIcon is 1024x1024 PNG", icon_ok)
+    check("AppIcon is 1024x1024 PNG", icon_ok, icon or "AppIcon asset missing")
     check("AppIcon is opaque RGB without alpha (full-bleed square, no pre-rounded corners)", icon_opaque,
           "PNG color type must be 2 (RGB); RGBA/transparent corners are rejected")
-    # 2.4/2.5 图标：直接裁剪用户提供的液态玻璃参考图（不再程序化绘制 ¥），四角用玻璃色径向镜像填充
-    icon_script = os.path.join(root, "Tools", "make_app_icon.py")
-    icon_script_text = open(icon_script, encoding="utf-8").read() if os.path.isfile(icon_script) else ""
-    reference_icon = os.path.join(root, "Tools", "assets", "appicon_reference.png")
-    reference_ok = (os.path.isfile(reference_icon) and os.path.getsize(reference_icon) > 1_000_000
-                    and open(reference_icon, "rb").read(8) == b"\x89PNG\r\n\x1a\n")
-    cropped_source_ok = (
-        "appicon_reference.png" in icon_script_text
-        and "CROP_BOX = (75, 65, 1175, 1190)" in icon_script_text
-        and "src.crop(CROP_BOX).resize((SIZE, SIZE), Image.LANCZOS)" in icon_script_text
-        and "def _corner_mask(rgb):" in icon_script_text
-        and "mirror = np.clip(2.0 * (limit - 2.0) - radius, 0.0, None)" in icon_script_text
-        and "out[fill] = rgb[sy[fill], sx[fill]]" in icon_script_text
-        and all(token not in icon_script_text for token in [
-            "sd_round_rect", "glyph = np.minimum.reduce", "ring_mask", "card_mask", "sparkle", "sd_circle"])
-        and reference_ok
-        and os.path.isfile(icon) and os.path.getsize(icon) > 500_000
-    )
-    check("2.4 AppIcon uses cropped user reference image (no procedural glyph generator)",
-          cropped_source_ok,
-          "Tools/make_app_icon.py crops Tools/assets/appicon_reference.png with corner mirror fill")
+    appicon_files = sorted(os.listdir(appicon_dir)) if os.path.isdir(appicon_dir) else []
+    check("2.5 AppIcon uses provided Xcode asset (single 1024 icon referenced by Contents.json, no legacy AppIcon.png)",
+          icon_contents_ok and icon_asset_name == "EnergyLedger_AppIcon_1024.png"
+          and appicon_files == ["Contents.json", "EnergyLedger_AppIcon_1024.png"],
+          f"files={appicon_files} asset={icon_asset_name}")
     icon_pixels_ok = False
     icon_pixel_detail = "not evaluated"
     if icon_ok and icon_opaque:
@@ -262,11 +263,11 @@ def run_checks(root):
                 return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
 
             corners = [_px(20, 20), _px(w - 21, 20), _px(20, h - 21), _px(w - 21, h - 21)]
-            glass_corners = all(c[2] >= 240 and c[2] - c[0] >= 30 and 150 <= c[0] <= 230 for c in corners)
+            glass_corners = all(c[2] >= 240 and c[2] - c[0] >= 40 and 170 <= c[0] <= 220 for c in corners)
             corner_lum = sum(_lum(c) for c in corners) / 4.0
             center = _px(w // 2, h // 2)
             center_lum = _lum(center)
-            center_blue = center[2] >= 240 and center[2] - center[0] >= 60 and 80 <= center[0] <= 160
+            center_blue = center[2] >= 240 and center[2] - center[0] >= 80 and 40 <= center[0] <= 120
             bright = pure_white = total = 0
             for yy in range(0, h, 8):
                 for xx in range(0, w, 8):
@@ -280,13 +281,13 @@ def run_checks(root):
             white_frac = pure_white / total
             icon_pixels_ok = (h == w and glass_corners and center_blue
                               and corner_lum >= center_lum + 35
-                              and 0.20 <= frac <= 0.55 and white_frac <= 0.05)
+                              and 0.12 <= frac <= 0.45 and white_frac <= 0.05)
             icon_pixel_detail = (f"glass_corners={glass_corners} center_blue={center_blue} "
                                  f"center_lum={center_lum:.1f} corner_lum={corner_lum:.1f} "
                                  f"bright_frac={frac:.3f} white_frac={white_frac:.3f}")
         except Exception as exc:  # pragma: no cover - defensive for malformed PNG
             icon_pixel_detail = f"decode failed: {exc}"
-    check("2.4 AppIcon is cropped glass ¥ reference (glass-blue corners, no white background, luminous edges)",
+    check("2.5 AppIcon pixels are the provided glass ¥ release asset (cyan glass corners, saturated blue center)",
           icon_pixels_ok, icon_pixel_detail)
     plists_ok = True
     for rel in [f"{APP}/Info.plist", f"{APP}/EnergyLedger.entitlements", f"{APP}/Resources/PrivacyInfo.xcprivacy"]:
@@ -714,7 +715,15 @@ def run_checks(root):
               "warnings.append(",
               "isVerified: boolValue(d[\"isVerified\"]) ?? true",
               "statusRaw = TransactionStatus.posted.rawValue",
+              "static func decimalFromBackupText(_ raw: String) -> Decimal?",
+              "text.range(of: #\"^[+-]?\\d{1,3}(,\\d{3})+(\\.\\d+)?$\"#, options: .regularExpression) != nil",
+              'text = text.replacingOccurrences(of: ",", with: "")',
+              "千分位",
               "let arrayKeys = [\"transactions\", \"categories\", \"budgets\", \"monthlyBudgets\", \"categoryBudgets\","])
+          and all(token in backup_models for token in [
+              "static func decimal(_ text: String) -> Decimal?",
+              "guard trimmed.range(of: #\"^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$\"#,",
+          ])
           and all(token in backup_service for token in [
               "static func createJSONExport(",
               "object[\"version\"] = BackupFormat.currentJSONVersion",
@@ -741,14 +750,16 @@ def run_checks(root):
           and "BackupRestoreView(settings: settings)" in privacy_view
           and "BackupRestoreView(settings: settings)" in data_transfer_view
           and all(token in backup_view for token in [
-              'Text("创建完整备份")', 'Text("导出 JSON")', 'Label("导入完整备份（.energybackup）',
+              'Text("创建完整备份")', 'Text("导出 JSON")', 'Label("导入完整备份（.energybackup',
               'Label("导入旧版 JSON 备份"', 'Text("上次备份时间")', 'Text("恢复方式与说明")',
               'Text("安全提示")', "iCloud Drive", "卸载应用前",
-              ".fileExporter(", ".fileImporter(", "allowedContentTypes: importerAcceptsJSON ? [.json] : [.energyBackup]",
+              ".fileExporter(", ".fileImporter(", "allowedContentTypes: Self.importAllowedTypes",
+              "static let importAllowedTypes: [UTType] = [.energyBackup, .json, .zip, .data]",
               "contentType: vm.pendingExport?.isJSON == true ? .json : .energyBackup",
               ".sheet(item: $vm.preview)", "BackupFlowSheet(candidate: candidate, vm: vm)",
               "interactiveDismissDisabled(vm.isWorking)", "恢复预览（真实内容统计）", "开始恢复", "重试恢复",
               "完整覆盖恢复", "合并导入"])
+          and "importerAcceptsJSON" not in backup_view
           and "保留现有数据（推荐）" in backup_models and "以备份为准" in backup_models
           and all(token in backup_vm for token in [
               'UTType(exportedAs: "com.energyledger.energybackup", conformingTo: .zip)',
@@ -778,6 +789,7 @@ def run_checks(root):
         "testCreateBackupPackagesAllEntitiesAttachmentsAndChecksums",
         "testJSONExportV2ContainsAllDataButNoAttachmentBytes",
         "testImportLegacyJSONV1AppliesDefaultsRejectsInvalidAndRestores",
+        "testRealLegacyExportJSONV1WithGroupedAmountsImportsCorrectly",
         "testSimulatedUninstallReinstallRestoresFullLedgerFromExternalBackupFile",
         "testReplaceRestoreCreatesSafetyBackupOfExistingDataAndReplacesIt",
         "testMergeDeduplicatesByUuidAndHonorsConflictPolicies",
@@ -826,18 +838,23 @@ def self_test():
          "2.0 unified finance service drives dashboard/budget/statistics"),
         ("xlsx fixture deleted", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "xlsx", "wechat_bill.xlsx")),
          "2.0 xlsx fixtures present"),
-        ("AppIcon regains alpha channel", lambda r: _patch_byte(r, f"{APP}/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png", 25, 6),
+        ("AppIcon regains alpha channel", lambda r: _patch_byte(r, f"{APP}/Resources/Assets.xcassets/AppIcon.appiconset/EnergyLedger_AppIcon_1024.png", 25, 6),
          "AppIcon is opaque RGB without alpha (full-bleed square, no pre-rounded corners)"),
-        ("icon crop reference removed", lambda r: _replace(r, "Tools/make_app_icon.py",
-            "appicon_reference.png", "generated_gradient.png"),
-         "2.4 AppIcon uses cropped user reference image (no procedural glyph generator)"),
-        ("icon crop box tampered", lambda r: _replace(r, "Tools/make_app_icon.py",
-            "CROP_BOX = (75, 65, 1175, 1190)", "CROP_BOX = (0, 0, 1254, 1254)"),
-         "2.4 AppIcon uses cropped user reference image (no procedural glyph generator)"),
-        ("icon ring/card/sparkle decoration restored", lambda r: _replace(r, "Tools/make_app_icon.py",
-            "def _corner_mask(rgb):",
-            "def _corner_mask(rgb):\n    ring_mask = sd_circle(X, Y, cx, cy, 300.0)"),
-         "2.4 AppIcon uses cropped user reference image (no procedural glyph generator)"),
+        ("AppIcon Contents.json points to legacy filename", lambda r: _replace(r, f"{APP}/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json",
+            "EnergyLedger_AppIcon_1024.png", "AppIcon.png"),
+         "2.5 AppIcon uses provided Xcode asset (single 1024 icon referenced by Contents.json, no legacy AppIcon.png)"),
+        ("AppIcon legacy AppIcon.png leftover restored",
+         lambda r: shutil.copyfile(
+             os.path.join(r, APP, "Resources", "Assets.xcassets", "AppIcon.appiconset", "EnergyLedger_AppIcon_1024.png"),
+             os.path.join(r, APP, "Resources", "Assets.xcassets", "AppIcon.appiconset", "AppIcon.png")),
+         "2.5 AppIcon uses provided Xcode asset (single 1024 icon referenced by Contents.json, no legacy AppIcon.png)"),
+        ("2.5 grouped amount normalization removed", lambda r: _replace(r, f"{APP}/Services/Backup/JSONImportService.swift",
+            "static func decimalFromBackupText(_ raw: String) -> Decimal? {", "static func decimalFromBackupTextDisabled(_ raw: String) -> Decimal? {"),
+         "2.5 legacy JSON import supports v1/v2 with defaults and rejects malformed records"),
+        ("2.5 JSON import picker type dropped", lambda r: _replace(r, f"{APP}/Views/Settings/BackupRestoreView.swift",
+            "static let importAllowedTypes: [UTType] = [.energyBackup, .json, .zip, .data]",
+            "static let importAllowedTypes: [UTType] = [.energyBackup]"),
+         "2.5 backup & restore UI wired into Settings with export/import document pickers"),
         ("2.5 UTType declaration removed", lambda r: _replace(r, f"{APP}/Info.plist",
             "com.energyledger.energybackup", "com.example.other"),
          "2.5 Info.plist exports .energybackup UTType declaration"),

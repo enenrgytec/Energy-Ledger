@@ -15,7 +15,13 @@ struct BackupRestoreView: View {
 
     @State private var showExporter = false
     @State private var showImporter = false
-    @State private var importerAcceptsJSON = false
+
+    /// 导入文件选择器统一类型（不随入口切换）：
+    /// - `.energyBackup`：新版 .energybackup 完整备份
+    /// - `.json`：旧版 v1 / 新版 v2 独立 JSON 备份
+    /// - `.zip` / `.data`：被改名、经其它 App 转存或扩展名未注册的备份文件也必须可见可选，
+    ///   避免出现“文件不是灰的但点不中”；文件内容由 BackupService.parse 严格校验并给出中文失败原因。
+    private static let importAllowedTypes: [UTType] = [.energyBackup, .json, .zip, .data]
 
     var body: some View {
         List {
@@ -48,7 +54,7 @@ struct BackupRestoreView: View {
         }
         .fileImporter(
             isPresented: $showImporter,
-            allowedContentTypes: importerAcceptsJSON ? [.json] : [.energyBackup],
+            allowedContentTypes: Self.importAllowedTypes,
             allowsMultipleSelection: false
         ) { result in
             vm.handleImportResult(result, context: context)
@@ -176,14 +182,13 @@ struct BackupRestoreView: View {
     private var restoreSection: some View {
         Section {
             Button {
-                importerAcceptsJSON = false
                 showImporter = true
             } label: {
-                Label("导入完整备份（.energybackup）", systemImage: "square.and.arrow.down.on.square")
+                Label("导入完整备份（.energybackup / .json）", systemImage: "square.and.arrow.down.on.square")
                     .foregroundStyle(AppTheme.primaryText)
             }
+            .disabled(vm.isWorking)
             Button {
-                importerAcceptsJSON = true
                 showImporter = true
             } label: {
                 Label("导入旧版 JSON 备份", systemImage: "doc.badge.arrow.up")
@@ -201,7 +206,7 @@ struct BackupRestoreView: View {
         } header: {
             Text("恢复")
         } footer: {
-            Text("兼容：新版 .energybackup 完整备份、旧版 JSON（v1，仅账单/分类/预算子集）与新版 JSON（v2，不含附件字节）。损坏、被篡改、版本不兼容或缺少附件的文件会被拒绝并说明原因。")
+            Text("两个入口都支持选择 .energybackup 完整备份与 .json 备份（旧版 v1 仅含账单/分类/预算子集，新版 v2 为完整数据与设置但不含附件字节）。文件选择器统一显示这两类文件，由文件内容自动识别格式；损坏、被篡改、版本不兼容或缺少附件的文件会被拒绝并说明原因。")
         }
     }
 

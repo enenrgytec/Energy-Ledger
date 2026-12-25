@@ -160,7 +160,7 @@ final class BookkeepingV251Tests: XCTestCase {
         for raw in rawTransactions {
             let rawID = try XCTUnwrap(raw["id"] as? String).uppercased()
             let dto = try XCTUnwrap(byID[rawID], "缺少账单 \(rawID)")
-            XCTAssertEqual(dto.amount, BackupDecimalCodec.decimal(raw["amount"] as? String ?? "") ?? 0,
+            XCTAssertEqual(BackupDecimalCodec.decimal(dto.amount), BackupDecimalCodec.decimal(raw["amount"] as? String ?? ""),
                            "金额不一致：\(rawID)")
             XCTAssertEqual(dto.type, raw["type"] as? String)
             XCTAssertEqual(dto.merchant, raw["merchant"] as? String)
@@ -212,7 +212,7 @@ final class BookkeepingV251Tests: XCTestCase {
         XCTAssertNotNil(report.safetyBackupFileName)
 
         let transactions = try context.fetch(FetchDescriptor<Transaction>())
-        let categories = try context.fetch(FetchDescriptor<Category>())
+        let categories = try context.fetch(FetchDescriptor<EnergyLedger.Category>())
         XCTAssertEqual(transactions.count, 1116)
         XCTAssertEqual(categories.count, 23)
 
@@ -277,7 +277,7 @@ final class BookkeepingV251Tests: XCTestCase {
         let report = try restore(candidate, into: context, mode: .replaceAll, defaults: defaults)
         XCTAssertTrue(report.verificationPassed)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Transaction>()), 1116)
-        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Category>()), 23)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<EnergyLedger.Category>()), 23)
         XCTAssertNil(defaults.object(forKey: AppConfiguration.DefaultsKey.currency), "旧版 JSON 无设置时不应写入新偏好")
 
         let transactions = try context.fetch(FetchDescriptor<Transaction>())
@@ -317,7 +317,7 @@ final class BookkeepingV251Tests: XCTestCase {
         XCTAssertEqual(report.insertedCounts["categories"], 23)
         XCTAssertEqual(report.skippedCounts["transactions"] ?? 0, 0)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Transaction>()), 1117)
-        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Category>()), 24)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<EnergyLedger.Category>()), 24)
         let txs = try context.fetch(FetchDescriptor<Transaction>())
         XCTAssertTrue(txs.contains { $0.id == self.ownTransactionID && $0.merchant == "本地新账单" },
                       "合并导入不得覆盖/删除当前账本已有账单")
@@ -333,7 +333,7 @@ final class BookkeepingV251Tests: XCTestCase {
         XCTAssertEqual(again.insertedCounts["categories"] ?? 0, 0)
         XCTAssertEqual(again.skippedCounts["categories"], 23)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Transaction>()), 1117)
-        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Category>()), 24)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<EnergyLedger.Category>()), 24)
     }
 
     // MARK: - 5. 外部文件暂存：复制到临时目录、释放权限、错误分级
@@ -497,7 +497,7 @@ final class BookkeepingV251Tests: XCTestCase {
 
         let byID = Dictionary(uniqueKeysWithValues: candidate.snapshot.transactions.map { ($0.id, $0) })
         let first = try XCTUnwrap(byID[t1])
-        XCTAssertEqual(first.amount, Decimal(string: "1234.50")!)
+        XCTAssertEqual(BackupDecimalCodec.decimal(first.amount), Decimal(string: "1234.50"))
         XCTAssertEqual(first.type, "expense")
         XCTAssertEqual(first.merchant, "旧商户甲")
         XCTAssertEqual(first.categoryID, categoryID, "旧版按分类名称引用时须按分类表迁移为 UUID")
@@ -507,7 +507,7 @@ final class BookkeepingV251Tests: XCTestCase {
         XCTAssertEqual(first.transactionDate, expectedFirstDate)
 
         let second = try XCTUnwrap(byID[t2])
-        XCTAssertEqual(second.amount, Decimal(string: "88.8")!)
+        XCTAssertEqual(BackupDecimalCodec.decimal(second.amount), Decimal(string: "88.8"))
         XCTAssertEqual(second.type, "income")
         XCTAssertEqual(second.categoryID, categoryID)
         XCTAssertEqual(second.transactionDate, Date(timeIntervalSince1970: 1_740_000_000),

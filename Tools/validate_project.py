@@ -54,7 +54,8 @@ def strip_swift_comments_and_strings(src):
 
 def read_swift_files(root):
     result = {}
-    for base in (os.path.join(root, APP), os.path.join(root, "Tests", "EnergyLedgerTests")):
+    for base in (os.path.join(root, APP), os.path.join(root, "Tests", "EnergyLedgerTests"),
+                 os.path.join(root, "Tests", "EnergyLedgerUITests")):
         for dirpath, _, names in os.walk(base):
             for name in sorted(names):
                 if name.endswith(".swift"):
@@ -881,6 +882,29 @@ def run_checks(root):
           and os.path.isfile(real_fixture) and os.path.getsize(real_fixture) > 400_000
           and "legacy_real_export.json" in v251_text,
           "Tests/Fixtures/legacy_real_export.json (real 1116-tx legacy export) + BookkeepingV251Tests")
+    ui_test_file = os.path.join(root, "Tests", "EnergyLedgerUITests", "DocumentPickerImportUITests.swift")
+    ui_test_text = open(ui_test_file, encoding="utf-8").read() if os.path.isfile(ui_test_file) else ""
+    workflow_path = os.path.join(root, ".github", "workflows", "ui-verify.yml")
+    workflow_text = open(workflow_path, encoding="utf-8").read() if os.path.isfile(workflow_path) else ""
+    info_text = open(os.path.join(root, APP, "Info.plist"), encoding="utf-8").read()
+    check("2.5.1 simulator UI test drives the real document picker on the real legacy JSON",
+          "EnergyLedgerUITests" in pbx and "bundle.ui-testing" in pbx
+          and os.path.isfile(ui_test_file)
+          and all(token in ui_test_text for token in [
+              "testSystemDocumentPickerSelectsLegacyJSONShowsPreviewAndRestores",
+              'app.buttons["导入旧版 JSON 备份"]',
+              "legacy_real_export",
+              'app.staticTexts["恢复预览"]',
+              'app.staticTexts["1116 笔"]',
+              'app.buttons["开始恢复"]',
+              'app.staticTexts["全部通过"]'])
+          and all(token in workflow_text for token in [
+              "-only-testing:EnergyLedgerUITests",
+              "legacy_real_export.json",
+              "-only-testing:EnergyLedgerTests"])
+          and "<key>UIFileSharingEnabled</key>" in info_text
+          and "<key>LSSupportsOpeningDocumentsInPlace</key>" in info_text,
+          "EnergyLedgerUITests target + ui-verify step copies real fixture into app Documents and drives UIDocumentPicker")
     return checks
 
 
@@ -984,6 +1008,8 @@ def self_test():
          "2.5.1 real legacy JSON tests cover selection, staging, field parity, restore and error tiers"),
         ("2.5.1 real legacy fixture removed", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "legacy_real_export.json")),
          "2.5.1 real legacy JSON tests cover selection, staging, field parity, restore and error tiers"),
+        ("2.5.1 simulator UI picker test removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerUITests", "DocumentPickerImportUITests.swift")),
+         "2.5.1 simulator UI test drives the real document picker on the real legacy JSON"),
         # ===== 2.4 反面探针 =====
         ("home trend reverts to single-day bucket", lambda r: _replace(r, f"{APP}/ViewModels/DashboardViewModel.swift",
             "StatisticsService.sevenDayPoints(transactions: all, endingOn: now, calendar: calendar)",

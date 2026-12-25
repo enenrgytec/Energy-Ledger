@@ -10,6 +10,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = "EnergyLedger"
 TEST = "EnergyLedgerTests"
+UITEST = "EnergyLedgerUITests"
 PROJ_DIR = os.path.join(ROOT, f"{APP}.xcodeproj")
 
 
@@ -36,6 +37,7 @@ def q(value):
 def main():
     app_sources = collect(os.path.join(ROOT, APP), ".swift")
     test_sources = collect(os.path.join(ROOT, "Tests", TEST), ".swift")
+    ui_test_sources = collect(os.path.join(ROOT, "Tests", UITEST), ".swift")
     app_resources = [
         f"{APP}/Resources/Assets.xcassets",
         f"{APP}/Resources/Localizable.xcstrings",
@@ -56,7 +58,7 @@ def main():
     # --- PBXBuildFile ---
     add("\n/* Begin PBXBuildFile section */")
     build_files = {}
-    for rel in app_sources + test_sources + app_resources + test_resources:
+    for rel in app_sources + test_sources + ui_test_sources + app_resources + test_resources:
         key = f"BF:{rel}"
         bid = uid(key)
         build_files[rel] = bid
@@ -67,24 +69,26 @@ def main():
     add("/* End PBXBuildFile section */")
 
     # --- PBXContainerItemProxy ---
-    proxy_id = uid("PROXY:tests->app")
+    proxy_ids = {"tests": uid("PROXY:tests->app"), "uitests": uid("PROXY:uitests->app")}
     add("\n/* Begin PBXContainerItemProxy section */")
-    add(f"\t\t{proxy_id} /* PBXContainerItemProxy */ = {{")
-    add("\t\t\tisa = PBXContainerItemProxy;")
-    add(f"\t\t\tcontainerPortal = {uid('PROJECT')} /* Project object */;")
-    add("\t\t\tproxyType = 1;")
-    add(f"\t\t\tremoteGlobalIDString = {uid('TARGET:' + APP)};")
-    add("\t\t\tremoteInfo = EnergyLedger;")
-    add("\t\t};")
+    for key, pid in proxy_ids.items():
+        add(f"\t\t{pid} /* PBXContainerItemProxy */ = {{")
+        add("\t\t\tisa = PBXContainerItemProxy;")
+        add(f"\t\t\tcontainerPortal = {uid('PROJECT')} /* Project object */;")
+        add("\t\t\tproxyType = 1;")
+        add(f"\t\t\tremoteGlobalIDString = {uid('TARGET:' + APP)};")
+        add("\t\t\tremoteInfo = EnergyLedger;")
+        add("\t\t};")
     add("/* End PBXContainerItemProxy section */")
 
     # --- PBXFileReference ---
     add("\n/* Begin PBXFileReference section */")
-    all_refs = app_sources + test_sources + app_resources + test_resources + [
+    all_refs = app_sources + test_sources + ui_test_sources + app_resources + test_resources + [
         f"{APP}/Info.plist",
         f"{APP}/EnergyLedger.entitlements",
         "Products/EnergyLedger.app",
         "Products/EnergyLedgerTests.xctest",
+        "Products/EnergyLedgerUITests.xctest",
     ]
     for rel in all_refs:
         fid = uid("FR:" + rel)
@@ -108,7 +112,7 @@ def main():
 
     # --- PBXFrameworksBuildPhase ---
     add("\n/* Begin PBXFrameworksBuildPhase section */")
-    for target in (APP, TEST):
+    for target in (APP, TEST, UITEST):
         add(f"\t\t{uid('FW:' + target)} /* Frameworks */ = {{")
         add("\t\t\tisa = PBXFrameworksBuildPhase;")
         add("\t\t\tbuildActionMask = 2147483647;")
@@ -167,10 +171,11 @@ def main():
 
     # --- PBXNativeTarget ---
     add("\n/* Begin PBXNativeTarget section */")
-    for target in (APP, TEST):
+    for target in (APP, TEST, UITEST):
         tid = uid("TARGET:" + target)
-        is_test = target == TEST
-        deps = [uid("DEP:tests->app")] if is_test else []
+        is_app = target == APP
+        dep_key = "tests->app" if target == TEST else "uitests->app"
+        deps = [uid("DEP:" + dep_key)] if not is_app else []
         phases = [
             uid("SRC:" + target),
             uid("FW:" + target),
@@ -189,11 +194,12 @@ def main():
         for d in deps:
             add(f"\t\t\t\t{d},")
         add("\t\t\t);")
-        name = f"{target}.app" if not is_test else f"{target}.xctest"
+        name = f"{target}.app" if is_app else f"{target}.xctest"
         add(f"\t\t\tname = {q(target)};")
         add(f"\t\t\tproductName = {q(target)};")
         add(f"\t\t\tproductReference = {uid('FR:Products/' + name)} /* {name} */;")
-        add(f"\t\t\tproductType = \"com.apple.product-type.{'bundle.unit-test' if is_test else 'application'}\";")
+        ptype = "application" if is_app else ("bundle.unit-test" if target == TEST else "bundle.ui-testing")
+        add(f"\t\t\tproductType = \"com.apple.product-type.{ptype}\";")
         add("\t\t};")
     add("/* End PBXNativeTarget section */")
 
@@ -208,6 +214,7 @@ def main():
     add("\t\t\t\tTargetAttributes = {")
     add(f"\t\t\t\t\t{uid('TARGET:' + APP)} = {{CreatedOnToolsVersion = 15.0; }};")
     add(f"\t\t\t\t\t{uid('TARGET:' + TEST)} = {{CreatedOnToolsVersion = 15.0; TestTargetID = {uid('TARGET:' + APP)}; }};")
+    add(f"\t\t\t\t\t{uid('TARGET:' + UITEST)} = {{CreatedOnToolsVersion = 15.0; TestTargetID = {uid('TARGET:' + APP)}; }};")
     add("\t\t\t\t};")
     add("\t\t\t};")
     add("\t\t\tbuildConfigurationList = " + uid("CFG:PROJECT") + " /* Build configuration list for PBXProject \"EnergyLedger\" */;")
@@ -222,13 +229,14 @@ def main():
     add("\t\t\ttargets = (")
     add(f"\t\t\t\t{uid('TARGET:' + APP)} /* EnergyLedger */,")
     add(f"\t\t\t\t{uid('TARGET:' + TEST)} /* EnergyLedgerTests */,")
+    add(f"\t\t\t\t{uid('TARGET:' + UITEST)} /* EnergyLedgerUITests */,")
     add("\t\t\t);")
     add("\t\t};")
     add("/* End PBXProject section */")
 
     # --- PBXSourcesBuildPhase ---
     add("\n/* Begin PBXSourcesBuildPhase section */")
-    for target, sources in ((APP, app_sources), (TEST, test_sources)):
+    for target, sources in ((APP, app_sources), (TEST, test_sources), (UITEST, ui_test_sources)):
         add(f"\t\t{uid('SRC:' + target)} /* Sources */ = {{")
         add("\t\t\tisa = PBXSourcesBuildPhase;")
         add("\t\t\tbuildActionMask = 2147483647;")
@@ -256,11 +264,12 @@ def main():
 
     # --- PBXTargetDependency ---
     add("\n/* Begin PBXTargetDependency section */")
-    add(f"\t\t{uid('DEP:tests->app')} /* PBXTargetDependency */ = {{")
-    add("\t\t\tisa = PBXTargetDependency;")
-    add(f"\t\t\ttarget = {uid('TARGET:' + APP)} /* EnergyLedger */;")
-    add(f"\t\t\ttargetProxy = {proxy_id} /* PBXContainerItemProxy */;")
-    add("\t\t};")
+    for dep_key in ("tests->app", "uitests->app"):
+        add(f"\t\t{uid('DEP:' + dep_key)} /* PBXTargetDependency */ = {{")
+        add("\t\t\tisa = PBXTargetDependency;")
+        add(f"\t\t\ttarget = {uid('TARGET:' + APP)} /* EnergyLedger */;")
+        add(f"\t\t\ttargetProxy = {proxy_ids[dep_key.split('->')[0]]} /* PBXContainerItemProxy */;")
+        add("\t\t};")
     add("/* End PBXTargetDependency section */")
 
     # --- XCBuildConfiguration ---
@@ -310,6 +319,19 @@ def main():
         "TARGETED_DEVICE_FAMILY = 1;",
         "ENABLE_USER_SCRIPT_SANDBOXING = YES;",
     ]
+    ui_test_common = [
+        "CODE_SIGN_STYLE = Automatic;",
+        "CURRENT_PROJECT_VERSION = 1;",
+        "DEVELOPMENT_TEAM = \"\";",
+        "GENERATE_INFOPLIST_FILE = YES;",
+        "IPHONEOS_DEPLOYMENT_TARGET = 17.0;",
+        "MARKETING_VERSION = 1.0.0;",
+        "PRODUCT_BUNDLE_IDENTIFIER = com.energyledger.appUITests;",
+        "PRODUCT_NAME = \"$(TARGET_NAME)\";",
+        "SWIFT_VERSION = 5.0;",
+        "TARGETED_DEVICE_FAMILY = 1;",
+        "TEST_TARGET_NAME = EnergyLedger;",
+    ]
     test_common = [
         "BUNDLE_LOADER = \"$(TEST_HOST)\";",
         "CODE_SIGN_STYLE = Automatic;",
@@ -325,7 +347,7 @@ def main():
         "TEST_HOST = \"$(BUILT_PRODUCTS_DIR)/EnergyLedger.app/EnergyLedger\";",
     ]
     for config in ("Debug", "Release"):
-        for target, common in ((APP, app_common), (TEST, test_common)):
+        for target, common in ((APP, app_common), (TEST, test_common), (UITEST, ui_test_common)):
             cid = uid(f"CFG:{target}:{config}")
             add(f"\t\t{cid} /* {config} */ = {{")
             add("\t\t\tisa = XCBuildConfiguration;")
@@ -341,7 +363,7 @@ def main():
 
     # --- XCConfigurationList ---
     add("\n/* Begin XCConfigurationList section */")
-    for key, label in [("PROJECT", "PBXProject \"EnergyLedger\""), ("EnergyLedger", "PBXNativeTarget \"EnergyLedger\""), ("EnergyLedgerTests", "PBXNativeTarget \"EnergyLedgerTests\"")]:
+    for key, label in [("PROJECT", "PBXProject \"EnergyLedger\""), ("EnergyLedger", "PBXNativeTarget \"EnergyLedger\""), ("EnergyLedgerTests", "PBXNativeTarget \"EnergyLedgerTests\""), ("EnergyLedgerUITests", "PBXNativeTarget \"EnergyLedgerUITests\"")]:
         add(f"\t\t{uid('CFG:' + key)} /* Build configuration list for {label} */ = {{")
         add("\t\t\tisa = XCConfigurationList;")
         add("\t\t\tbuildConfigurations = (")
@@ -387,6 +409,9 @@ def main():
          <TestableReference skipped="NO">
             <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{uid('TARGET:' + TEST)}" BuildableName="EnergyLedgerTests.xctest" BlueprintName="EnergyLedgerTests" ReferencedContainer="container:EnergyLedger.xcodeproj"/>
          </TestableReference>
+         <TestableReference skipped="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{uid('TARGET:' + UITEST)}" BuildableName="EnergyLedgerUITests.xctest" BlueprintName="EnergyLedgerUITests" ReferencedContainer="container:EnergyLedger.xcodeproj"/>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES">
@@ -403,7 +428,7 @@ def main():
    <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
 </Scheme>
 ''')
-    print(f"Xcode project generated: {len(app_sources)} app sources, {len(test_sources)} test sources, {len(app_resources)} app resources")
+    print(f"Xcode project generated: {len(app_sources)} app sources, {len(test_sources)} unit-test sources, {len(ui_test_sources)} ui-test sources, {len(app_resources)} app resources")
 
 
 if __name__ == "__main__":

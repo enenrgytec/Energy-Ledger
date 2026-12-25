@@ -24,6 +24,10 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>NSFaceIDUsageDescription</key>
 	<string>用于解锁 Energy 记账的本地账单数据，数据仅保存在本机。</string>
 	<key>NSMicrophoneUsageDescription</key>

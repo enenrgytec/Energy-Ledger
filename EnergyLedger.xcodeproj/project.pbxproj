@@ -99,6 +99,7 @@
 		99B330E2DF697ADB87AC038D /* StatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E14FE3FB8BB676B8C194A7CA; };
 		5BEF6494C2EF6DD6A96397E0 /* TestFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB20EF24C1D26F5B11673CF0; };
 		C0CBA7AABBB59B05C254AC42 /* XLSXImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F384DEBCC5339C9FDAE4791B; };
+		946E70B18CEF7688BDCFA1B7 /* DocumentPickerImportUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62F47B2F60A81DCEFCC7CFA3; };
 		77260513C8AAA726CA9947C1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 009F603534BFAF57BB2E9765; };
 		9FBA2FD5DEA3971B96BBA919 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 127309943A004C3892395A29; };
 		6C2D858F86F4AB4631F8AB9B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 73E01F580AB869BE98125C04; };
@@ -107,6 +108,13 @@
 
 /* Begin PBXContainerItemProxy section */
 		2A967F02B51E4FCB8BFEC3B4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 16EEAF57BAFC2A41CAB7C99A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 46950AA50710E0600F672E53;
+			remoteInfo = EnergyLedger;
+		};
+		36D8C5C1A37E5C6FAD024F3F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 16EEAF57BAFC2A41CAB7C99A /* Project object */;
 			proxyType = 1;
@@ -209,6 +217,7 @@
 		E14FE3FB8BB676B8C194A7CA /* StatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatisticsTests.swift"; sourceTree = "<group>"; };
 		AB20EF24C1D26F5B11673CF0 /* TestFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TestFixtures.swift"; sourceTree = "<group>"; };
 		F384DEBCC5339C9FDAE4791B /* XLSXImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "XLSXImportTests.swift"; sourceTree = "<group>"; };
+		62F47B2F60A81DCEFCC7CFA3 /* DocumentPickerImportUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DocumentPickerImportUITests.swift"; sourceTree = "<group>"; };
 		009F603534BFAF57BB2E9765 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 		127309943A004C3892395A29 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = file.xcstrings; path = "Localizable.xcstrings"; sourceTree = "<group>"; };
 		73E01F580AB869BE98125C04 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
@@ -217,6 +226,7 @@
 		9B863AB6699B863F3375D753 /* EnergyLedger.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "EnergyLedger.entitlements"; sourceTree = "<group>"; };
 		2F370AC9DDC80A176889296C /* EnergyLedger.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "EnergyLedger.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		74C5316A24AB3B3913E9EDAF /* EnergyLedgerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "EnergyLedgerTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		8C8833596544BF883B2B8D7B /* EnergyLedgerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "EnergyLedgerUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -228,6 +238,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F242D8FC93FBA804CE922C37 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A002ACF9E78BDD55AB2D6B51 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -475,6 +492,7 @@
 			children = (
 				2F370AC9DDC80A176889296C /* EnergyLedger.app */,
 				74C5316A24AB3B3913E9EDAF /* EnergyLedgerTests.xctest */,
+				8C8833596544BF883B2B8D7B /* EnergyLedgerUITests.xctest */,
 			);
 			path = "Products";
 			sourceTree = "<group>";
@@ -483,6 +501,7 @@
 			isa = PBXGroup;
 			children = (
 				1E8C7077792F61D4825AB17B /* EnergyLedgerTests */,
+				BB8475807359C8BE620626EB /* EnergyLedgerUITests */,
 				747F045109E66ED1D3E008ED /* Fixtures */,
 			);
 			path = "Tests";
@@ -510,6 +529,14 @@
 				F384DEBCC5339C9FDAE4791B /* XLSXImportTests.swift */,
 			);
 			path = "EnergyLedgerTests";
+			sourceTree = "<group>";
+		};
+		BB8475807359C8BE620626EB /* EnergyLedgerUITests */ = {
+			isa = PBXGroup;
+			children = (
+				62F47B2F60A81DCEFCC7CFA3 /* DocumentPickerImportUITests.swift */,
+			);
+			path = "EnergyLedgerUITests";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -550,6 +577,24 @@
 			productReference = 74C5316A24AB3B3913E9EDAF /* EnergyLedgerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		A13D92A8ABEBADEDD562DDB1 /* EnergyLedgerUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 68224AB79C13A941B8FC5749 /* Build configuration list for PBXNativeTarget "EnergyLedgerUITests" */;
+			buildPhases = (
+				F0703AB4D954A06D55E9D9A6,
+				A002ACF9E78BDD55AB2D6B51,
+				BDBC1845C91D0189CDAAB0DF,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F4574FE2AED229B3868CEDE6,
+			);
+			name = "EnergyLedgerUITests";
+			productName = "EnergyLedgerUITests";
+			productReference = 8C8833596544BF883B2B8D7B /* EnergyLedgerUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -562,6 +607,7 @@
 				TargetAttributes = {
 					46950AA50710E0600F672E53 = {CreatedOnToolsVersion = 15.0; };
 					F4753F19B77C5F4F576D3504 = {CreatedOnToolsVersion = 15.0; TestTargetID = 46950AA50710E0600F672E53; };
+					A13D92A8ABEBADEDD562DDB1 = {CreatedOnToolsVersion = 15.0; TestTargetID = 46950AA50710E0600F672E53; };
 				};
 			};
 			buildConfigurationList = 238DE9E66FBF5F6AC63DB2B7 /* Build configuration list for PBXProject "EnergyLedger" */;
@@ -576,6 +622,7 @@
 			targets = (
 				46950AA50710E0600F672E53 /* EnergyLedger */,
 				F4753F19B77C5F4F576D3504 /* EnergyLedgerTests */,
+				A13D92A8ABEBADEDD562DDB1 /* EnergyLedgerUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -688,6 +735,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F0703AB4D954A06D55E9D9A6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				946E70B18CEF7688BDCFA1B7 /* DocumentPickerImportUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -716,6 +771,11 @@
 			isa = PBXTargetDependency;
 			target = 46950AA50710E0600F672E53 /* EnergyLedger */;
 			targetProxy = 2A967F02B51E4FCB8BFEC3B4 /* PBXContainerItemProxy */;
+		};
+		F4574FE2AED229B3868CEDE6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 46950AA50710E0600F672E53 /* EnergyLedger */;
+			targetProxy = 36D8C5C1A37E5C6FAD024F3F /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -796,6 +856,24 @@
 			};
 			name = Debug;
 		};
+		D16191E00866908E5FFA6EAA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.energyledger.appUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = EnergyLedger;
+				ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
 		E1BA34E7BDCA4DFA731BB879 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -835,6 +913,23 @@
 			};
 			name = Release;
 		};
+		6EB0AEF5EBE90A7F70FE106B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.energyledger.appUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = EnergyLedger;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -861,6 +956,15 @@
 			buildConfigurations = (
 				29CA90B68E8B570C6697E871 /* Debug */,
 				695E30CB891824F1C7ADACCB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		68224AB79C13A941B8FC5749 /* Build configuration list for PBXNativeTarget "EnergyLedgerUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D16191E00866908E5FFA6EAA /* Debug */,
+				6EB0AEF5EBE90A7F70FE106B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -29,11 +29,11 @@ struct PrivacySettingsView: View {
 
             Section("数据备份") {
                 NavigationLink {
-                    DataTransferView(settings: settings)
+                    BackupRestoreView(settings: settings)
                 } label: {
-                    Label("导出 / 导入账单", systemImage: "externaldrive")
+                    Label("备份与恢复", systemImage: "externaldrive.badge.timemachine")
                 }
-                Text("当前共 \(settings.transactionCount) 笔账单。")
+                Text("当前共 \(settings.transactionCount) 笔账单。卸载应用前请先将完整备份保存到「文件」App 或 iCloud Drive。")
                     .font(.caption)
                     .foregroundStyle(AppTheme.secondaryText)
             }

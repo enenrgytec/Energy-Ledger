@@ -7,6 +7,7 @@ struct DataTransferView: View {
     @ObservedObject var settings: SettingsViewModel
     @State private var exportCSVData: Data?
     @State private var exportJSONData: Data?
+    @State private var exportJSONFileName = "EnergyLedger-JSON.json"
     @State private var showCSVExporter = false
     @State private var showJSONExporter = false
     @State private var showImporter = false
@@ -15,18 +16,28 @@ struct DataTransferView: View {
     var body: some View {
         List {
             Section("导出") {
+                NavigationLink {
+                    BackupRestoreView(settings: settings)
+                } label: {
+                    Label("备份与恢复（完整备份、导入与恢复）", systemImage: "externaldrive.badge.timemachine")
+                }
                 Button("导出 CSV（Excel 兼容）") {
                     let txs = TransactionRepository.fetchAll(in: context)
                     exportCSVData = ExportImportService.exportCSV(transactions: txs, categories: CategoryRepository.fetchAll(in: context))
                     showCSVExporter = true
                 }
-                Button("导出 JSON 完整备份") {
-                    let txs = TransactionRepository.fetchAll(in: context)
-                    let cats = CategoryRepository.fetchAll(in: context)
-                    let budgets = (try? context.fetch(FetchDescriptor<Budget>())) ?? []
-                    exportJSONData = try? ExportImportService.exportJSON(transactions: txs, categories: cats, budgets: budgets)
-                    showJSONExporter = true
+                Button("导出 JSON（v2，不含附件）") {
+                    do {
+                        let result = try BackupService.createJSONExport(context: context, defaults: .standard)
+                        exportJSONData = result.data
+                        exportJSONFileName = result.fileName
+                        showJSONExporter = true
+                    } catch {
+                        message = "JSON 导出失败：\(error.localizedDescription)"
+                    }
                 }
+                Text("普通 JSON 导出只保证包含数据库记录与可移植设置，不含待处理截图等附件；完整备份请使用「备份与恢复」中的 .energybackup。")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
             Section("导入") {
                 NavigationLink {
@@ -66,10 +77,10 @@ struct DataTransferView: View {
             case .failure: message = "CSV 导出失败"
             }
         }
-        .fileExporter(isPresented: $showJSONExporter, document: exportJSONData.map(PlainFileDocument.init), contentType: .json, defaultFilename: "EnergyLedger-backup.json") { result in
+        .fileExporter(isPresented: $showJSONExporter, document: exportJSONData.map(PlainFileDocument.init), contentType: .json, defaultFilename: exportJSONFileName) { result in
             switch result {
-            case .success: message = "JSON 备份已导出"
-            case .failure: message = "JSON 导出失败"
+            case .success: message = "JSON 已导出（不含附件）"
+            case .failure(let error): message = "JSON 导出失败：\(error.localizedDescription)"
             }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: false) { result in

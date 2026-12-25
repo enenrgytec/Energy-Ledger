@@ -228,19 +228,27 @@ def run_checks(root):
     check("AppIcon is 1024x1024 PNG", icon_ok)
     check("AppIcon is opaque RGB without alpha (full-bleed square, no pre-rounded corners)", icon_opaque,
           "PNG color type must be 2 (RGB); RGBA/transparent corners are rejected")
+    # 2.4/2.5 图标：直接裁剪用户提供的液态玻璃参考图（不再程序化绘制 ¥），四角用玻璃色径向镜像填充
     icon_script = os.path.join(root, "Tools", "make_app_icon.py")
     icon_script_text = open(icon_script, encoding="utf-8").read() if os.path.isfile(icon_script) else ""
-    check("AppIcon drawn by Liquid Glass generator (no legacy E glyph)",
-          "Liquid Glass" in icon_script_text and "render_icon" in icon_script_text
-          and "sd_round_rect" in icon_script_text and os.path.getsize(icon) > 200_000,
-          "Tools/make_app_icon.py + opaque icon > 200KB")
-    # 2.4 极简图标：只允许一个 ¥（两撇 + 竖干 + 两横杠的单一 SDF 并集），不得有圆环/卡片/星芒/金币等装饰
-    minimal_source_ok = (
-        "glyph = np.minimum.reduce([arm_l, arm_r, stem, bar1, bar2])" in icon_script_text
-        and icon_script_text.count("glyph = np.minimum.reduce(") == 1
-        and all(token not in icon_script_text for token in ["ring_mask", "card_mask", "sparkle", "sd_circle(X", "sd_circle(gx)"])
-        and "禁止" in icon_script_text and "只保留一个玻璃质感 ¥" in icon_script_text
+    reference_icon = os.path.join(root, "Tools", "assets", "appicon_reference.png")
+    reference_ok = (os.path.isfile(reference_icon) and os.path.getsize(reference_icon) > 1_000_000
+                    and open(reference_icon, "rb").read(8) == b"\x89PNG\r\n\x1a\n")
+    cropped_source_ok = (
+        "appicon_reference.png" in icon_script_text
+        and "CROP_BOX = (75, 65, 1175, 1190)" in icon_script_text
+        and "src.crop(CROP_BOX).resize((SIZE, SIZE), Image.LANCZOS)" in icon_script_text
+        and "def _corner_mask(rgb):" in icon_script_text
+        and "mirror = np.clip(2.0 * (limit - 2.0) - radius, 0.0, None)" in icon_script_text
+        and "out[fill] = rgb[sy[fill], sx[fill]]" in icon_script_text
+        and all(token not in icon_script_text for token in [
+            "sd_round_rect", "glyph = np.minimum.reduce", "ring_mask", "card_mask", "sparkle", "sd_circle"])
+        and reference_ok
+        and os.path.isfile(icon) and os.path.getsize(icon) > 500_000
     )
+    check("2.4 AppIcon uses cropped user reference image (no procedural glyph generator)",
+          cropped_source_ok,
+          "Tools/make_app_icon.py crops Tools/assets/appicon_reference.png with corner mirror fill")
     icon_pixels_ok = False
     icon_pixel_detail = "not evaluated"
     if icon_ok and icon_opaque:
@@ -253,33 +261,33 @@ def run_checks(root):
             def _lum(p):
                 return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
 
-            corner_points = [(20, 20), (w - 21, 20), (20, h - 21), (w - 21, h - 21)]
-            corners = [_px(x, y) for x, y in corner_points]
-            blue_ok = all(c[2] >= 210 and c[2] - c[0] >= 50 for c in corners)
+            corners = [_px(20, 20), _px(w - 21, 20), _px(20, h - 21), _px(w - 21, h - 21)]
+            glass_corners = all(c[2] >= 240 and c[2] - c[0] >= 30 and 150 <= c[0] <= 230 for c in corners)
             corner_lum = sum(_lum(c) for c in corners) / 4.0
-            center_lum = _lum(_px(w // 2, h // 2))
-            glyph_samples = [
-                _lum(_px(w // 2, int(h * 0.68))),
-                _lum(_px(int(w * 0.39), h // 2)),
-                _lum(_px(int(w * 0.61), h // 2)),
-                _lum(_px(int(w * 0.35), int(h * 0.33))),
-            ]
-            glyph_bright = sum(1 for v in glyph_samples if v >= 150) >= 3
-            bright = total = 0
+            center = _px(w // 2, h // 2)
+            center_lum = _lum(center)
+            center_blue = center[2] >= 240 and center[2] - center[0] >= 60 and 80 <= center[0] <= 160
+            bright = pure_white = total = 0
             for yy in range(0, h, 8):
                 for xx in range(0, w, 8):
                     total += 1
-                    if _lum(_px(xx, yy)) >= 205:
+                    p = _px(xx, yy)
+                    if _lum(p) >= 205:
                         bright += 1
+                    if p[0] >= 250 and p[1] >= 250 and p[2] >= 250:
+                        pure_white += 1
             frac = bright / total
-            icon_pixels_ok = (h == w and blue_ok and center_lum >= corner_lum + 35
-                              and glyph_bright and 0.06 <= frac <= 0.32)
-            icon_pixel_detail = (f"corners_blue={blue_ok} center_lum={center_lum:.1f} corner_lum={corner_lum:.1f} "
-                                 f"glyph_bright={glyph_bright} bright_frac={frac:.3f}")
+            white_frac = pure_white / total
+            icon_pixels_ok = (h == w and glass_corners and center_blue
+                              and corner_lum >= center_lum + 35
+                              and 0.20 <= frac <= 0.55 and white_frac <= 0.05)
+            icon_pixel_detail = (f"glass_corners={glass_corners} center_blue={center_blue} "
+                                 f"center_lum={center_lum:.1f} corner_lum={corner_lum:.1f} "
+                                 f"bright_frac={frac:.3f} white_frac={white_frac:.3f}")
         except Exception as exc:  # pragma: no cover - defensive for malformed PNG
             icon_pixel_detail = f"decode failed: {exc}"
-    check("2.4 AppIcon is a single glass ¥ on plain blue gradient (no ring/card/sparkle/coins)",
-          minimal_source_ok and icon_pixels_ok, icon_pixel_detail)
+    check("2.4 AppIcon is cropped glass ¥ reference (glass-blue corners, no white background, luminous edges)",
+          icon_pixels_ok, icon_pixel_detail)
     plists_ok = True
     for rel in [f"{APP}/Info.plist", f"{APP}/EnergyLedger.entitlements", f"{APP}/Resources/PrivacyInfo.xcprivacy"]:
         try:
@@ -288,6 +296,25 @@ def run_checks(root):
         except Exception:
             plists_ok = False
     check("plist XML valid", plists_ok)
+    # 2.5：Info.plist 必须导出 .energybackup 自定义文档类型，fileExporter/fileImporter 才能正确识别扩展名
+    uttype_ok = False
+    try:
+        info_plist = plistlib.load(open(os.path.join(root, APP, "Info.plist"), "rb"))
+        for decl in info_plist.get("UTExportedTypeDeclarations", []):
+            if decl.get("UTTypeIdentifier") != "com.energyledger.energybackup":
+                continue
+            tags = decl.get("UTTypeTagSpecification", {})
+            ext = tags.get("public.filename-extension", [])
+            conforms = decl.get("UTTypeConformsTo", [])
+            if "energybackup" in ext and "public.zip-archive" in conforms:
+                uttype_ok = True
+        doc_types = info_plist.get("CFBundleDocumentTypes", [])
+        uttype_ok = uttype_ok and any("com.energyledger.energybackup" in item.get("LSItemContentTypes", [])
+                                      for item in doc_types)
+    except Exception:
+        uttype_ok = False
+    check("2.5 Info.plist exports .energybackup UTType declaration", uttype_ok,
+          "UTExportedTypeDeclarations + CFBundleDocumentTypes for com.energyledger.energybackup")
     ent_path = os.path.join(root, APP, "EnergyLedger.entitlements")
     with open(ent_path, "rb") as f:
         ent = plistlib.load(f)
@@ -559,6 +586,213 @@ def run_checks(root):
               and "func test" in open(os.path.join(root, "Tests", "EnergyLedgerTests", name), encoding="utf-8").read()
               for name in new_tests),
           "2.0 test suites")
+
+    # ===== 2.5 完整备份与数据恢复系统 =====
+    backup_models = src("Services/Backup/BackupModels.swift")
+    backup_archive = src("Services/Backup/BackupArchive.swift")
+    backup_service = src("Services/Backup/BackupService.swift")
+    json_import = src("Services/Backup/JSONImportService.swift")
+    restore_service = src("Services/Backup/BackupRestoreService.swift")
+    backup_vm = src("ViewModels/BackupRestoreViewModel.swift")
+    backup_view = src("Views/Settings/BackupRestoreView.swift")
+    settings_view = src("Views/Settings/SettingsView.swift")
+    data_transfer_view = src("Views/Settings/DataTransferView.swift")
+    privacy_view = src("Views/Settings/PrivacySettingsView.swift")
+    backup_files = [backup_models, backup_archive, backup_service, json_import,
+                    restore_service, backup_vm, backup_view]
+    check("2.5 backup/restore source files present and non-trivial",
+          all(len(text) > 500 for text in backup_files),
+          "BackupModels/Archive/Service/JSONImport/RestoreService/ViewModel/View")
+    check("2.5 .energybackup format is a ZIP container with manifest/data/attachments/checksums",
+          all(token in backup_models for token in [
+              'static let archiveExtension = "energybackup"',
+              'static let manifestFile = "manifest.json"',
+              'static let dataFile = "data.json"',
+              'static let checksumsFile = "checksums.json"',
+              'static let attachmentsDirectory = "attachments"',
+              'static let imagesDirectory = "attachments/images/"',
+              'static let audioDirectory = "attachments/audio/"',
+              'static let documentsDirectory = "attachments/documents/"',
+              'static let checksumAlgorithm = "SHA-256"',
+              'static let backupFormatVersion = 1',
+              'static let legacyJSONVersion = 1',
+              'static let currentJSONVersion = 2',
+              'var backupFormatVersion: Int', 'var appName: String', 'var appVersion: String',
+              'var databaseSchemaVersion: Int', 'var backupCreatedAt: Date', 'var currency: String',
+              'var dataRecordCounts: [String: Int]', 'var attachmentCounts: [String: Int]',
+              'struct BackupManifest: Codable', 'struct BackupChecksums: Codable']),
+          "manifest.json / data.json / attachments/{images,audio,documents} / checksums.json")
+    check("2.5 backup serializes every SwiftData entity plus portable settings",
+          all(f"struct {name}" in backup_models for name in [
+              "TransactionDTO", "CategoryDTO", "BudgetDTO", "MonthlyBudgetDTO", "CategoryBudgetDTO",
+              "MerchantRuleDTO", "UserClassificationRuleDTO", "ImportRecordDTO", "AccountDTO",
+              "PendingTransactionDTO", "CategoryPreferenceDTO", "BackupDataDocument", "BackupSettings"])
+          and all(token in backup_models for token in [
+              "var transactions: [TransactionDTO]", "var categories: [CategoryDTO]",
+              "var budgets: [BudgetDTO]", "var monthlyBudgets: [MonthlyBudgetDTO]",
+              "var categoryBudgets: [CategoryBudgetDTO]", "var merchantRules: [MerchantRuleDTO]",
+              "var userClassificationRules: [UserClassificationRuleDTO]", "var importRecords: [ImportRecordDTO]",
+              "var accounts: [AccountDTO]", "var pendingTransactions: [PendingTransactionDTO]",
+              "var categoryPreferences: [CategoryPreferenceDTO]", "var settings: BackupSettings"])
+          and all(token in backup_models for token in [
+              "var autoBookEnabled: Bool?", "var successNotificationEnabled: Bool?",
+              "var budgetAlertEnabled: Bool?", "var dailySummaryEnabled: Bool?",
+              "var monthlyReportEnabled: Bool?", "var currency: String?",
+              "var defaultMonthlyBudget: String?", "var budgetWarningThreshold: Double?",
+              "var appearance: String?", "var setupCompleted: Bool?", "var setupGuideShown: Bool?"])
+          and not any(token in backup_models for token in [
+              "lastTestSucceeded", "lastTestDate", "pending_screenshot_key", "app_lock_enabled", "kSecClass"]),
+          "11 DTOs + BackupDataDocument + BackupSettings (no Keychain/launch-test state)")
+    check("2.5 snapshot reads all 11 models and bundles pending encrypted screenshots only",
+          all(token in backup_service for token in [
+              "FetchDescriptor<Transaction>()", "FetchDescriptor<Category>()", "FetchDescriptor<Budget>()",
+              "FetchDescriptor<MonthlyBudget>()", "FetchDescriptor<CategoryBudget>()",
+              "FetchDescriptor<MerchantRule>()", "FetchDescriptor<UserClassificationRule>()",
+              "FetchDescriptor<ImportRecord>()", "FetchDescriptor<Account>()",
+              "FetchDescriptor<PendingTransaction>()", "FetchDescriptor<CategoryPreference>()",
+              "if let data = item.screenshotData",
+              'let path = "\\(BackupFormat.imagesDirectory)pending-\\(item.id.uuidString.lowercased()).bin"',
+              "PendingTransactionDTO(pending: item, screenshotAttachment: attachmentPath)"]),
+          "complete snapshot across all entities; attachments only when file refs actually exist")
+    check("2.5 archive writer produces valid STORE ZIP and verifies every SHA-256 entry",
+          all(token in backup_archive for token in [
+              "enum BackupZipWriter", "static func crc32(_ data: Data) -> UInt32",
+              "static func archive(files: [(name: String, data: Data)], date: Date = Date()) -> Data",
+              "enum BackupArchive", "static func pack(", "static func unpack(",
+              "BackupFormat.checksumsFile", "BackupFormat.manifestFile", "BackupFormat.dataFile",
+              "static func sha256Hex(_ data: Data) -> String",
+              "let actual = BackupCoding.sha256Hex(entries[path] ?? Data())",
+              "throw BackupError.checksumMismatch(path)",
+              "throw BackupError.unexpectedFile(path)",
+              "throw BackupError.missingFile(path)",
+              "throw BackupError.unsupportedBackupVersion(manifest.backupFormatVersion)",
+              "throw BackupError.unsupportedSchemaVersion(manifest.databaseSchemaVersion)",
+              "throw BackupError.manifestMismatch(",
+              "ZipArchiveReader.extractAll(data: data)",
+              "guard path.hasPrefix(BackupFormat.attachmentsDirectory + \"/\")"])
+          and "ZipArchiveReader.extract(data:" not in backup_archive
+          and "static func extractAll(" in zip_reader
+          and "if name.hasSuffix(\"/\") { continue }" in zip_reader,
+          "STORE zip + SHA-256 checks for manifest/data/attachments + version/count gates")
+    check("2.5 restore supports full replace (with auto safety backup) and merge with conflict policies",
+          all(token in backup_models for token in [
+              "case replaceAll", "case merge", "case keepExisting", "case preferBackup",
+              "struct BackupRestoreReport", "struct BackupVerificationItem"])
+          and all(token in restore_service for token in [
+              "enum BackupRestoreService", "enum BackupLocalStore",
+              "static func saveSafetyBackup(", "static func safetyFileName(",
+              "\"EnergyLedger-Safety-\"",
+              "let safety = try BackupService.createBackup(context: context, now: now, defaults: defaults)",
+              "buildReplacePlan", "deleteAllExisting", "buildMergePlan",
+              "transactionIdentifier", "transactionAlias", "categoryAlias", "remappedCategories",
+              "monthlyByMonth", "categoryBudgetByKey", "userRuleByMerchant", "preferenceByMerchant",
+              "try context.save()", "context.rollback()",
+              "throw BackupError.restoreFailed(",
+              "settingsRestored = snapshot.settings.apply(to: defaults)",
+              "NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)"]),
+          "delete-rebuild replace with safety backup; UUID/identifier/month/budget/rule dedup merge")
+    check("2.5 restore report re-verifies counts, relations, statistics and budget rebuild",
+          all(token in restore_service for token in [
+              '"账单数量"', '"分类数量"', '"预算数量"', '"商户与分类规则数量"',
+              '"账户 / 导入记录 / 偏好数量"', '"收支结构"', '"附件数量"', '"数据关联关系"',
+              '"统计重建（本月）"', '"预算重建（本月）"',
+              "FinanceCalculationService.monthRange(for: now, calendar: calendar)",
+              "FinanceCalculationService.summary(",
+              "FinanceCalculationService.budgetSnapshot(",
+              "FinanceCalculationService.budgetExpenseNet(",
+              "actualCategoryBudgetCategoryValid(actualCategoryBudgets, categoryIDs: categoryIDs)"])
+          and "var verificationPassed: Bool { verification.allSatisfy { $0.passed } }" in backup_models,
+          "10 verification items + statistics/budget integrity")
+    check("2.5 legacy JSON import supports v1/v2 with defaults and rejects malformed records",
+          all(token in json_import for token in [
+              "enum JSONImportService", "static func parse(data: Data, now: Date = Date()) throws -> BackupImportCandidate",
+              "BackupFormat.legacyJSONVersion", "BackupFormat.currentJSONVersion",
+              "throw BackupError.unsupportedJSONVersion(version)",
+              "throw BackupError.unsupportedSchemaVersion(declaredSchema)",
+              'throw BackupError.invalidJSON("不是合法的 JSON 文本")',
+              "throw BackupError.invalidRecord(",
+              "warnings.append(",
+              "isVerified: boolValue(d[\"isVerified\"]) ?? true",
+              "statusRaw = TransactionStatus.posted.rawValue",
+              "let arrayKeys = [\"transactions\", \"categories\", \"budgets\", \"monthlyBudgets\", \"categoryBudgets\","])
+          and all(token in backup_service for token in [
+              "static func createJSONExport(",
+              "object[\"version\"] = BackupFormat.currentJSONVersion",
+              "object[\"note\"] = ",
+              "不包含待处理截图等附件与其他 App 文件",
+              "if isZIP(data) {"]),
+          "JSONImportService + independent JSON v2 export with honest attachment note")
+    check("2.5 restore validates before touching DB and surfaces clear Chinese failure reasons",
+          all(token in backup_service for token in [
+              "static func validate(_ snapshot: BackupSnapshot, format: BackupFormatKind) throws -> [String]",
+              "throw BackupError.duplicateIdentifier(",
+              "throw BackupError.invalidRecord(",
+              "if let path = item.screenshotAttachment, snapshot.attachments[path] == nil",
+              "throw BackupError.missingFile(path)"])
+          and "let revalidated = try BackupService.validate(snapshot, format: candidate.format)" in restore_service
+          and "原始数据库已保留" in backup_models
+          and "备份文件完整性校验失败" in backup_models
+          and "导出时会重新计算所有统计与预算" not in restore_service,
+          "duplicate-id / invalid amount / missing attachment / checksum / version errors")
+    check("2.5 backup & restore UI wired into Settings with export/import document pickers",
+          all(token in settings_view for token in [
+              'Section("数据管理")', "BackupRestoreView(settings: settings)",
+              "DataTransferView(settings: settings)", 'Label("备份与恢复"'])
+          and "BackupRestoreView(settings: settings)" in privacy_view
+          and "BackupRestoreView(settings: settings)" in data_transfer_view
+          and all(token in backup_view for token in [
+              'Text("创建完整备份")', 'Text("导出 JSON")', 'Label("导入完整备份（.energybackup）',
+              'Label("导入旧版 JSON 备份"', 'Text("上次备份时间")', 'Text("恢复方式与说明")',
+              'Text("安全提示")', "iCloud Drive", "卸载应用前",
+              ".fileExporter(", ".fileImporter(", "allowedContentTypes: importerAcceptsJSON ? [.json] : [.energyBackup]",
+              "contentType: vm.pendingExport?.isJSON == true ? .json : .energyBackup",
+              ".sheet(item: $vm.preview)", "BackupFlowSheet(candidate: candidate, vm: vm)",
+              "interactiveDismissDisabled(vm.isWorking)", "恢复预览（真实内容统计）", "开始恢复", "重试恢复",
+              "完整覆盖恢复", "合并导入"])
+          and "保留现有数据（推荐）" in backup_models and "以备份为准" in backup_models
+          and all(token in backup_vm for token in [
+              'UTType(exportedAs: "com.energyledger.energybackup", conformingTo: .zip)',
+              "struct BackupFileDocument: FileDocument",
+              'static let energyBackup = UTType(',
+              '"energyledger.backup.meta.lastDate"', '"energyledger.backup.meta.lastName"',
+              '"energyledger.backup.meta.lastSize"', '"energyledger.backup.meta.lastRecords"',
+              '"energyledger.backup.meta.lastStatus"',
+              "preview = candidate", "NSUserCancelledError", "func refreshCounts(context: ModelContext)"])
+          and "旧版 JSON 备份" in backup_models
+          and "BackupService.createJSONExport(context:" in data_transfer_view
+          and "ExportImportService.exportJSON" not in data_transfer_view
+          and "ExportImportService.exportJSON" not in backup_view,
+          "preview-first flow; system fileExporter/fileImporter; override/merge picker; last-backup metadata")
+    import_start = backup_vm.find("func importFile(url: URL, context: ModelContext) async")
+    import_end = backup_vm.find("func handleImportResult(", import_start)
+    import_body = backup_vm[import_start:import_end] if import_start != -1 and import_end > import_start else ""
+    check("2.5 restore never overwrites immediately on file selection",
+          bool(import_body) and "preview = candidate" in import_body
+          and "BackupRestoreService.restore(" not in import_body
+          and "context.insert(" not in import_body and "context.save(" not in import_body
+          and "vm.restore(" in backup_view and "恢复预览" in backup_view,
+          "importFile only parses & sets preview; restore runs only from confirm button")
+    v25_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV25Tests.swift")
+    v25_text = open(v25_tests, encoding="utf-8").read() if os.path.isfile(v25_tests) else ""
+    required_v25 = [
+        "testCreateBackupPackagesAllEntitiesAttachmentsAndChecksums",
+        "testJSONExportV2ContainsAllDataButNoAttachmentBytes",
+        "testImportLegacyJSONV1AppliesDefaultsRejectsInvalidAndRestores",
+        "testSimulatedUninstallReinstallRestoresFullLedgerFromExternalBackupFile",
+        "testReplaceRestoreCreatesSafetyBackupOfExistingDataAndReplacesIt",
+        "testMergeDeduplicatesByUuidAndHonorsConflictPolicies",
+        "testMergeUsesTransactionIdentifierAuxiliaryDeduplicationAndRestoresAttachment",
+        "testMergeRemapsSameNameCategoryReferencesForRulesAndBudgets",
+        "testRepeatedMergeImportIsIdempotent",
+        "testCorruptedIncompleteAndTamperedArchivesAreRejected",
+        "testIncompatibleArchiveVersionsAreRejected",
+        "testRestoreValidationFailureLeavesExistingDatabaseUntouched",
+        "testBackupSettingsCaptureApplyClampsAndPreservesMissingValues",
+    ]
+    check("2.5 test suite covers backup, restore, dedup, corruption, incompatibility and reinstall simulation",
+          all(f"func {name}()" in v25_text for name in required_v25)
+          and "externalURL" in v25_text and "模拟卸载" in v25_text,
+          "BookkeepingV25Tests + simulated uninstall/reinstall external file restore")
     return checks
 
 
@@ -594,12 +828,41 @@ def self_test():
          "2.0 xlsx fixtures present"),
         ("AppIcon regains alpha channel", lambda r: _patch_byte(r, f"{APP}/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png", 25, 6),
          "AppIcon is opaque RGB without alpha (full-bleed square, no pre-rounded corners)"),
-        ("legacy icon generator restored", lambda r: _replace(r, "Tools/make_app_icon.py", "Liquid Glass", "Legacy Flat"),
-         "AppIcon drawn by Liquid Glass generator (no legacy E glyph)"),
+        ("icon crop reference removed", lambda r: _replace(r, "Tools/make_app_icon.py",
+            "appicon_reference.png", "generated_gradient.png"),
+         "2.4 AppIcon uses cropped user reference image (no procedural glyph generator)"),
+        ("icon crop box tampered", lambda r: _replace(r, "Tools/make_app_icon.py",
+            "CROP_BOX = (75, 65, 1175, 1190)", "CROP_BOX = (0, 0, 1254, 1254)"),
+         "2.4 AppIcon uses cropped user reference image (no procedural glyph generator)"),
         ("icon ring/card/sparkle decoration restored", lambda r: _replace(r, "Tools/make_app_icon.py",
-            "glyph = np.minimum.reduce([arm_l, arm_r, stem, bar1, bar2])",
-            "ring_mask = sd_circle(X, Y, cx, cy, 300.0)\n    glyph = np.minimum.reduce([arm_l, arm_r, stem, bar1, bar2])"),
-         "2.4 AppIcon is a single glass ¥ on plain blue gradient (no ring/card/sparkle/coins)"),
+            "def _corner_mask(rgb):",
+            "def _corner_mask(rgb):\n    ring_mask = sd_circle(X, Y, cx, cy, 300.0)"),
+         "2.4 AppIcon uses cropped user reference image (no procedural glyph generator)"),
+        ("2.5 UTType declaration removed", lambda r: _replace(r, f"{APP}/Info.plist",
+            "com.energyledger.energybackup", "com.example.other"),
+         "2.5 Info.plist exports .energybackup UTType declaration"),
+        ("2.5 backup extension reverted to json", lambda r: _replace(r, f"{APP}/Services/Backup/BackupModels.swift",
+            'static let archiveExtension = "energybackup"', 'static let archiveExtension = "json"'),
+         "2.5 .energybackup format is a ZIP container with manifest/data/attachments/checksums"),
+        ("2.5 SHA-256 verification disabled", lambda r: _replace(r, f"{APP}/Services/Backup/BackupArchive.swift",
+            "throw BackupError.checksumMismatch(path)", "// checksum check disabled"),
+         "2.5 archive writer produces valid STORE ZIP and verifies every SHA-256 entry"),
+        ("2.5 restore rollback removed", lambda r: _replace(r, f"{APP}/Services/Backup/BackupRestoreService.swift",
+            "context.rollback()", "// rollback removed"),
+         "2.5 restore supports full replace (with auto safety backup) and merge with conflict policies"),
+        ("2.5 safety backup disabled", lambda r: _replace(r, f"{APP}/Services/Backup/BackupRestoreService.swift",
+            "let safety = try BackupService.createBackup(context: context, now: now, defaults: defaults)",
+            "let safety = BackupExportResult(data: Data(), fileName: \"x\", manifest: BackupManifest(backupFormatVersion: 1, appName: \"\", appVersion: \"\", databaseSchemaVersion: 1, backupCreatedAt: now, currency: \"\", dataRecordCounts: [:], attachmentCounts: [:]), snapshot: snapshot, totalRecords: 0)"),
+         "2.5 restore supports full replace (with auto safety backup) and merge with conflict policies"),
+        ("2.5 import overwrites without preview", lambda r: _replace(r, f"{APP}/ViewModels/BackupRestoreViewModel.swift",
+            "preview = candidate",
+            "preview = candidate\n            _ = try? BackupRestoreService.restore(candidate: candidate, context: context, options: BackupRestoreOptions(), defaults: .standard)"),
+         "2.5 restore never overwrites immediately on file selection"),
+        ("2.5 settings entry removed", lambda r: _replace(r, f"{APP}/Views/Settings/SettingsView.swift",
+            "BackupRestoreView(settings: settings)", 'Text("removed")'),
+         "2.5 backup & restore UI wired into Settings with export/import document pickers"),
+        ("2.5 backup test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV25Tests.swift")),
+         "2.5 test suite covers backup, restore, dedup, corruption, incompatibility and reinstall simulation"),
         # ===== 2.4 反面探针 =====
         ("home trend reverts to single-day bucket", lambda r: _replace(r, f"{APP}/ViewModels/DashboardViewModel.swift",
             "StatisticsService.sevenDayPoints(transactions: all, endingOn: now, calendar: calendar)",

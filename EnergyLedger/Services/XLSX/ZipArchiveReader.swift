@@ -26,11 +26,38 @@ enum ZipArchiveReader {
     private static let centralSignature: UInt32 = 0x02014b50
     private static let localSignature: UInt32 = 0x04034b50
 
+    /// XLSX 读取：只解压 XML / rels 条目（既有行为）。
     static func extract(
         data: Data,
         maxEntries: Int = 512,
         maxEntrySize: Int = 40 * 1024 * 1024,
         maxTotalSize: Int = 120 * 1024 * 1024
+    ) throws -> [String: Data] {
+        try extractInternal(
+            data: data, includeAll: false,
+            maxEntries: maxEntries, maxEntrySize: maxEntrySize, maxTotalSize: maxTotalSize
+        )
+    }
+
+    /// 完整备份（.energybackup）读取：解压全部文件条目（目录条目自动跳过）。
+    static func extractAll(
+        data: Data,
+        maxEntries: Int = 4096,
+        maxEntrySize: Int = 64 * 1024 * 1024,
+        maxTotalSize: Int = 256 * 1024 * 1024
+    ) throws -> [String: Data] {
+        try extractInternal(
+            data: data, includeAll: true,
+            maxEntries: maxEntries, maxEntrySize: maxEntrySize, maxTotalSize: maxTotalSize
+        )
+    }
+
+    private static func extractInternal(
+        data: Data,
+        includeAll: Bool,
+        maxEntries: Int,
+        maxEntrySize: Int,
+        maxTotalSize: Int
     ) throws -> [String: Data] {
         guard data.count >= 22 else { throw ZipArchiveError.invalidArchive }
         let bytes = data
@@ -74,6 +101,8 @@ enum ZipArchiveReader {
             guard !name.isEmpty, !name.hasPrefix("/"), !name.contains("..") else {
                 throw ZipArchiveError.unsupported("非法条目路径")
             }
+            // 目录条目（以 / 结尾）不承载数据，直接跳过
+            if name.hasSuffix("/") { continue }
             guard flags & 0x1 == 0 else { throw ZipArchiveError.unsupported("加密压缩包") }
             guard compressedSize != 0xFFFF_FFFF, uncompressedSize != 0xFFFF_FFFF else {
                 throw ZipArchiveError.unsupported("ZIP64 条目")
@@ -86,8 +115,8 @@ enum ZipArchiveReader {
                 throw ZipArchiveError.limitsExceeded("总解压体积超过 \(maxTotalSize / 1024 / 1024)MB")
             }
 
-            // 仅解压 XLSX 需要的 XML / rels 文件，其他媒体条目直接跳过
-            let needed = name.hasSuffix(".xml") || name.hasSuffix(".rels")
+            // XLSX 只解压 XML / rels；完整备份模式解压全部条目
+            let needed = includeAll || name.hasSuffix(".xml") || name.hasSuffix(".rels")
             guard needed else { continue }
             guard method == 0 || method == 8 else {
                 throw ZipArchiveError.unsupported("压缩方法 \(method)")

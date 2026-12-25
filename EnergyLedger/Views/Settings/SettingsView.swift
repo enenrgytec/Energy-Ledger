@@ -39,11 +39,6 @@ struct SettingsView: View {
                     } label: {
                         Label("导入 Excel 账单", systemImage: "tablecells")
                     }
-                    NavigationLink {
-                        DataTransferView(settings: settings)
-                    } label: {
-                        Label("导出备份 / CSV 导入", systemImage: "arrow.left.arrow.right")
-                    }
                     Picker("默认货币", selection: Binding(
                         get: { UserDefaults.standard.string(forKey: AppConfiguration.DefaultsKey.currency) ?? "CNY" },
                         set: { UserDefaults.standard.set($0, forKey: AppConfiguration.DefaultsKey.currency) }
@@ -66,6 +61,19 @@ struct SettingsView: View {
                         NotificationSettingsView()
                     } label: {
                         Label("预算与消费提醒", systemImage: "bell")
+                    }
+                }
+
+                Section("数据管理") {
+                    NavigationLink {
+                        BackupRestoreView(settings: settings)
+                    } label: {
+                        Label("备份与恢复", systemImage: "externaldrive.badge.timemachine")
+                    }
+                    NavigationLink {
+                        DataTransferView(settings: settings)
+                    } label: {
+                        Label("导入 Excel / CSV 与导入记录", systemImage: "arrow.left.arrow.right")
                     }
                 }
 

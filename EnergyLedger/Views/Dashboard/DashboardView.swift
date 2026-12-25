@@ -3,10 +3,12 @@ import Charts
 
 struct DashboardView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var settings: SettingsViewModel
     var onOpenBudget: () -> Void = {}
     @StateObject private var vm = DashboardViewModel()
     @State private var showSettings = false
+    @State private var showTrendDrilldown = false
 
     private let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -42,11 +44,29 @@ struct DashboardView: View {
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsView(settings: settings) }
+            .sheet(isPresented: $showTrendDrilldown) {
+                TransactionDrilldownSheet(title: vm.drilldownTitle, transactions: vm.drilldownTransactions, categories: vm.categories)
+            }
             .refreshable {
                 vm.refresh()
                 settings.refresh()
             }
-            .onAppear { vm.bind(context) }
+            .onAppear {
+                vm.bind(context)
+                settings.refresh()
+            }
+            // 任意来源入账/编辑/删除/导入后，首页 7 日趋势与汇总立即从数据库重新读取
+            .onReceive(NotificationCenter.default.publisher(for: .ledgerTransactionsDidChange)) { _ in
+                vm.refresh()
+                settings.refresh()
+            }
+            // 跨过午夜（应用持续运行）时重新计算最近 7 个自然日，不沿用昨天的区间
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                vm.refresh()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { vm.refresh() }
+            }
         }
     }
 
@@ -203,35 +223,76 @@ struct DashboardView: View {
         }
     }
 
+    /// 近 7 日消费趋势：始终渲染完整的 7 个自然日（今天 + 前 6 天），无消费日期显示 0，不省略。
+    /// 单击柱形或对应日期区域即打开该日账单列表（SpatialTapGesture，无需长按）。
     private var trendCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let maxExpense = vm.points.map(\.expense).max() ?? 0
+        let hasAnyExpense = maxExpense > 0
+        let yMax = max(1.0, maxExpense * 1.18)
+        let labels = vm.points.map(\.label)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("近 7 日消费趋势").font(.headline).foregroundStyle(AppTheme.primaryText)
                 Spacer()
                 Text("真实支出").font(.caption2).foregroundStyle(AppTheme.secondaryText)
             }
-            if vm.points.isEmpty || vm.points.allSatisfy({ $0.expense == 0 }) {
-                VStack(spacing: 8) {
-                    Image(systemName: "chart.bar")
-                        .font(.system(size: 26, weight: .light))
-                        .foregroundStyle(AppTheme.secondaryText)
-                    Text("暂无消费记录").font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.primaryText)
-                    Text("自动记账或手动记一笔后，这里会显示真实趋势")
-                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Chart(vm.points) { point in
+                BarMark(x: .value("日期", point.label), y: .value("支出", point.expense))
+                    .foregroundStyle(AppTheme.energyBlue)
+                    .cornerRadius(5)
+            }
+            .chartXScale(domain: labels)
+            .chartYScale(domain: 0...yMax)
+            .chartXAxis {
+                AxisMarks(values: labels) { value in
+                    AxisValueLabel {
+                        if let label = value.as(String.self) {
+                            Text(label)
+                                .font(.system(size: 10, weight: .medium, design: .rounded))
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, minHeight: 120)
-            } else {
-                Chart(vm.points) { point in
-                    BarMark(x: .value("日期", point.label), y: .value("支出", point.expense))
-                        .foregroundStyle(AppTheme.energyBlue)
-                        .cornerRadius(5)
+            }
+            .chartYAxis { AxisMarks(position: .leading) }
+            .frame(height: 142)
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    if let plotAnchor = proxy.plotFrame {
+                        let frame = geo[plotAnchor]
+                        Rectangle()
+                            .fill(.clear)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                SpatialTapGesture()
+                                    .onEnded { value in
+                                        handleTrendTap(at: value.location, in: frame)
+                                    }
+                            )
+                    }
                 }
-                .frame(height: 132)
-                .chartYAxis { AxisMarks(position: .leading) }
+            }
+            if !hasAnyExpense {
+                Text("近 7 日暂无消费记录，自动记账或手动记一笔后会显示真实趋势")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
         }
         .padding(16)
         .glassSurface()
+    }
+
+    /// 单击柱形/日期区域：按横向位置定位到对应自然日并打开当日账单。
+    private func handleTrendTap(at location: CGPoint, in frame: CGRect) {
+        guard !vm.points.isEmpty, frame.width > 0 else { return }
+        let relativeX = min(max(location.x - frame.minX, 0), frame.width - 0.001)
+        let slot = frame.width / CGFloat(vm.points.count)
+        let index = min(vm.points.count - 1, max(0, Int(relativeX / slot)))
+        vm.select(point: vm.points[index])
+        showTrendDrilldown = true
     }
 
     private var recentCard: some View {

@@ -466,7 +466,7 @@ final class BookkeepingV22Tests: XCTestCase {
         XCTAssertEqual(leapPoints.count, 29)
     }
 
-    // MARK: - 账单页「当日收支」与统计页 VM 交互
+    // MARK: - 账单页日期分组「当日收支」与统计页 VM 交互
 
     @MainActor
     func testTransactionDailySummaryUsesRealDatabaseAndUnifiedFinanceRules() throws {
@@ -485,39 +485,48 @@ final class BookkeepingV22Tests: XCTestCase {
                                    transactionDate: at(13), includeInIncomeExpense: false)
         let failed = Transaction(amount: Decimal(string: "888.00")!, type: .expense, merchant: "失败", transactionDate: at(14), status: .failed)
         let pending = Transaction(amount: Decimal(string: "777.00")!, type: .expense, merchant: "待付款", transactionDate: at(15), status: .pending)
+        // 待核实但方向明确且已入账：仍按支出正常计入；方向未知的待核实记录不计入
+        let reviewExpense = Transaction(amount: Decimal(string: "15.00")!, type: .expense, merchant: "待核实支出",
+                                        transactionDate: at(16), status: .posted, verificationStatus: .needsReview)
+        let unknown = Transaction(amount: Decimal(string: "10.00")!, type: .unknown, merchant: "方向未知",
+                                  transactionDate: at(17), status: .posted, verificationStatus: .needsReview)
         let nextDay = Transaction(amount: Decimal(string: "66.00")!, type: .expense, merchant: "次日", transactionDate: at(24))
-        for tx in [expense, income, refund, transfer, excluded, failed, pending, nextDay] {
+        for tx in [expense, income, refund, transfer, excluded, failed, pending, reviewExpense, unknown, nextDay] {
             context.insert(tx)
         }
         try context.save()
 
         let vm = TransactionViewModel()
         vm.bind(context)
-        vm.summaryDate = day
-        vm.refresh()
-        XCTAssertEqual(vm.dayExpense, Decimal(string: "70.00"), "支出 100 - 退款 30；转账/不计收支/失败/待付款/次日都不计入")
-        XCTAssertEqual(vm.dayIncome, Decimal(string: "50.00"), "退款不得计入收入")
-        XCTAssertEqual(vm.dayNet, Decimal(string: "-20.00"))
-        XCTAssertEqual(vm.dayTransactionCount, 3)
+        // 日期分组标题右侧的当日收支：读取真实数据库 + 统一财务口径
+        let dec24 = try XCTUnwrap(vm.sections.first { $0.title.contains("12月24日") })
+        XCTAssertEqual(dec24.expense, Decimal(string: "85.00"), "支出 100 + 待核实支出 15 - 退款 30；转账/不计收支/方向未知/失败/待付款/次日都不计入")
+        XCTAssertEqual(dec24.income, Decimal(string: "50.00"), "退款不得计入收入")
+        XCTAssertTrue(dec24.showsDailyTotals)
+        XCTAssertEqual(dec24.items.count, 8, "列表仍展示当天全部非失败账单（含转账/待核实/方向未知等）")
 
-        // 汇总不受列表筛选影响：切换筛选条件后当日收支保持不变
+        let dec25 = try XCTUnwrap(vm.sections.first { $0.title.contains("12月25日") })
+        XCTAssertEqual(dec25.expense, Decimal(string: "66.00"))
+        XCTAssertEqual(dec25.income, 0, "没有收入的日期为 0")
+
+        // 当日收支不受列表筛选影响：切换筛选条件后日期分组汇总保持不变
         vm.filter = .income
         vm.refresh()
-        XCTAssertEqual(vm.dayExpense, Decimal(string: "70.00"))
-        XCTAssertEqual(vm.dayIncome, Decimal(string: "50.00"))
+        let dec24Filtered = try XCTUnwrap(vm.sections.first { $0.title.contains("12月24日") })
+        XCTAssertEqual(dec24Filtered.expense, Decimal(string: "85.00"))
+        XCTAssertEqual(dec24Filtered.income, Decimal(string: "50.00"))
         vm.filter = .all
         vm.refresh()
 
-        // 切换日期：跟随所选日期
-        vm.stepSummaryDay(by: 1)
-        XCTAssertEqual(vm.summaryDate, cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: day)!))
-        XCTAssertEqual(vm.dayExpense, Decimal(string: "66.00"))
-        XCTAssertEqual(vm.dayIncome, 0)
-        XCTAssertEqual(vm.dayNet, Decimal(string: "-66.00"))
-        XCTAssertEqual(vm.dayTransactionCount, 1)
-
-        vm.stepSummaryDay(by: -1)
-        XCTAssertEqual(vm.dayExpense, Decimal(string: "70.00"))
+        // 与统计页面选择同一天的有效支出/收入完全一致
+        let statDay = StatisticsService.summarize(
+            transactions: TransactionRepository.fetchAll(in: context),
+            categories: vm.categories,
+            in: FinanceCalculationService.dayRange(for: day, calendar: cal),
+            calendar: cal
+        )
+        XCTAssertEqual(statDay.totalExpense, dec24.expense)
+        XCTAssertEqual(statDay.totalIncome, dec24.income)
 
         // 新自动入账写入同一数据库后，账单页刷新即可看到实时变化
         let outcome = try TransactionService.process(
@@ -526,33 +535,65 @@ final class BookkeepingV22Tests: XCTestCase {
                     ln("2026-12-24 20:10", midY: 0.4, x: 0.1, width: 0.5)],
             now: TestFixtures.captureDate, context: context
         )
-        guard case .posted = outcome else { return XCTFail("应自动入账：\(outcome.summary)") }
+        guard case .posted(let posted) = outcome else { return XCTFail("应自动入账：\(outcome.summary)") }
         vm.refresh()
-        XCTAssertEqual(vm.dayExpense, Decimal(string: "82.90"), "新入账 12.90 立即反映到当日支出")
-        XCTAssertEqual(vm.dayTransactionCount, 4)
+        let dec24AfterPost = try XCTUnwrap(vm.sections.first { $0.title.contains("12月24日") })
+        XCTAssertEqual(dec24AfterPost.expense, Decimal(string: "97.90"), "新入账 12.90 立即反映到该日期支出")
+        XCTAssertTrue(dec24AfterPost.items.contains { $0.id == posted.id })
+        XCTAssertEqual(vm.totalExpense, Decimal(string: "163.90"))
     }
 
     @MainActor
-    func testTransactionSummaryDateChangeHandlerKeepsHistoricalDate() throws {
+    func testTransactionSectionTotalsRefreshAfterEditDeleteAndUndo() throws {
         let context = try makeContext()
+        let cal = Calendar.current
+        let day = cal.startOfDay(for: cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 12))!)
+        let expense = Transaction(amount: Decimal(string: "35.50")!, type: .expense, merchant: "餐厅", transactionDate: day.addingTimeInterval(9 * 3600))
+        let salary = Transaction(amount: Decimal(string: "100.00")!, type: .income, merchant: "工资", transactionDate: day.addingTimeInterval(10 * 3600))
+        let nextDay = Transaction(amount: Decimal(string: "20.00")!, type: .expense, merchant: "次日商户", transactionDate: day.addingTimeInterval(30 * 3600))
+        for tx in [expense, salary, nextDay] { context.insert(tx) }
+        try context.save()
+
         let vm = TransactionViewModel()
         vm.bind(context)
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
-        let yesterday = cal.date(byAdding: .day, value: -1, to: today)!
+        let day0 = try XCTUnwrap(vm.sections.first { $0.title.contains("12月24日") })
+        XCTAssertEqual(day0.expense, Decimal(string: "35.50"))
+        XCTAssertEqual(day0.income, Decimal(string: "100.00"))
 
-        // 用户正在看历史日期：跨日刷新时保持历史日期
-        vm.summaryDate = yesterday
-        vm.handleDayChanged()
-        XCTAssertEqual(vm.summaryDate, yesterday, "正在看历史日期时不应被强制切回今天")
+        // 编辑金额与方向：saveManual 后 refresh 立即更新日期汇总
+        var edit = ManualTransactionInput(amount: Decimal(string: "50.00")!, type: .expense, merchant: "餐厅",
+                                          categoryID: nil, transactionDate: day.addingTimeInterval(9 * 3600),
+                                          paymentMethod: nil, platform: nil, remark: nil)
+        edit.applyRuleToFuture = false
+        _ = try TransactionService.saveManual(edit, editing: expense, context: context)
+        vm.refresh()
+        XCTAssertEqual(try XCTUnwrap(vm.sections.first { $0.title.contains("12月24日") }).expense, Decimal(string: "50.00"))
 
-        // 用户正在看今天：自动跟随到最新今天
-        vm.summaryDate = today
-        vm.handleDayChanged()
-        XCTAssertEqual(vm.summaryDate, today)
+        var directionEdit = edit
+        directionEdit.type = .income
+        directionEdit.amount = Decimal(string: "50.00")!
+        _ = try TransactionService.saveManual(directionEdit, editing: expense, context: context)
+        vm.refresh()
+        let editedDay = try XCTUnwrap(vm.sections.first { $0.title.contains("12月24日") })
+        XCTAssertEqual(editedDay.expense, 0, "改为收入后不再计入当日支出")
+        XCTAssertEqual(editedDay.income, Decimal(string: "150.00"))
 
-        vm.goToTodaySummary()
-        XCTAssertEqual(vm.summaryDate, today)
+        // 左滑删除后日期汇总立即刷新；撤销恢复原记录与原汇总
+        vm.deleteWithUndo(expense)
+        let afterDelete = try XCTUnwrap(vm.sections.first { $0.title.contains("12月24日") })
+        XCTAssertEqual(afterDelete.expense, 0)
+        XCTAssertEqual(afterDelete.income, Decimal(string: "100.00"))
+        XCTAssertEqual(vm.sections.first { $0.title.contains("12月25日") }?.expense, Decimal(string: "20.00"))
+        vm.undoDelete()
+        let restored = try XCTUnwrap(vm.sections.first { $0.title.contains("12月24日") })
+        XCTAssertEqual(restored.income, Decimal(string: "150.00"), "撤销后恢复原记录（含改后的方向）")
+        XCTAssertEqual(restored.items.count, 2)
+
+        // 按金额排序时不是日期分组，不显示「当日收支」
+        vm.sort = .amountDesc
+        vm.refresh()
+        XCTAssertEqual(vm.sections.count, 1)
+        XCTAssertFalse(vm.sections[0].showsDailyTotals)
     }
 
     @MainActor

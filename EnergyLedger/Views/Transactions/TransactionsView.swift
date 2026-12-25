@@ -3,7 +3,6 @@ import SwiftData
 
 struct TransactionsView: View {
     @Environment(\.modelContext) private var context
-    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm = TransactionViewModel()
     @State private var selected: Transaction?
     @State private var editing: Transaction?
@@ -23,7 +22,6 @@ struct TransactionsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
-                dailySummaryCard
                 actionBar
                 summaryBar
                 if vm.useMonthFilter || vm.useDateRange {
@@ -50,31 +48,6 @@ struct TransactionsView: View {
             .onChange(of: vm.filter) { _, _ in vm.refresh() }
             .onChange(of: vm.searchText) { _, _ in vm.refresh() }
             .onChange(of: vm.sort) { _, _ in vm.refresh() }
-            .onChange(of: vm.summaryDate) { _, _ in vm.refresh() }
-            .onChange(of: vm.useDateRange) { _, enabled in
-                if enabled, Calendar.current.isDate(vm.startDate, inSameDayAs: vm.endDate) {
-                    vm.summaryDate = Calendar.current.startOfDay(for: vm.startDate)
-                    vm.refresh()
-                }
-            }
-            .onChange(of: vm.startDate) { _, _ in
-                if vm.useDateRange, Calendar.current.isDate(vm.startDate, inSameDayAs: vm.endDate) {
-                    vm.summaryDate = Calendar.current.startOfDay(for: vm.startDate)
-                    vm.refresh()
-                }
-            }
-            .onChange(of: vm.endDate) { _, _ in
-                if vm.useDateRange, Calendar.current.isDate(vm.startDate, inSameDayAs: vm.endDate) {
-                    vm.summaryDate = Calendar.current.startOfDay(for: vm.startDate)
-                    vm.refresh()
-                }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active { vm.handleDayChanged() }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-                vm.handleDayChanged()
-            }
             .onReceive(NotificationCenter.default.publisher(for: .ledgerTransactionsDidChange)) { _ in
                 vm.refresh()
             }
@@ -147,79 +120,6 @@ struct TransactionsView: View {
         if vm.useMonthFilter { count += 1 }
         if vm.useDateRange { count += 1 }
         return count
-    }
-
-    /// 账单页顶部当日收支汇总：真实数据库、自然日边界、统一财务口径（退款冲减支出、转账/不计收支排除）。
-    private var dailySummaryCard: some View {
-        let isToday = Calendar.current.isDateInToday(vm.summaryDate)
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                Label(isToday ? "今日收支" : "当日收支", systemImage: "calendar")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.secondaryText)
-                Spacer()
-                HStack(spacing: 4) {
-                    Button { vm.stepSummaryDay(by: -1) } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.caption.weight(.bold))
-                            .frame(width: 26, height: 26)
-                            .background(AppTheme.energyBlueSoft, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(AppTheme.energyBlue)
-                    .accessibilityLabel("前一天")
-                    DatePicker("汇总日期", selection: $vm.summaryDate, displayedComponents: .date)
-                        .labelsHidden()
-                        .datePickerStyle(.compact)
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
-                    Button { vm.stepSummaryDay(by: 1) } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.bold))
-                            .frame(width: 26, height: 26)
-                            .background(AppTheme.energyBlueSoft, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(AppTheme.energyBlue)
-                    .accessibilityLabel("后一天")
-                }
-            }
-            HStack(alignment: .top, spacing: 8) {
-                dayMetric(isToday ? "今日支出" : "当日支出", MoneyFormatter.string(vm.dayExpense), AppTheme.expenseRed)
-                Divider().frame(height: 30)
-                dayMetric(isToday ? "今日收入" : "当日收入", MoneyFormatter.string(vm.dayIncome), AppTheme.incomeGreen)
-                Divider().frame(height: 30)
-                dayMetric(isToday ? "今日结余" : "当日结余", MoneyFormatter.string(vm.dayNet), vm.dayNet >= 0 ? AppTheme.incomeGreen : AppTheme.expenseRed)
-            }
-            HStack(spacing: 6) {
-                Text("\(vm.dayTransactionCount) 笔有效交易 · 自然日 00:00–24:00")
-                    .font(.caption2)
-                    .foregroundStyle(AppTheme.secondaryText)
-                Spacer()
-                if !isToday {
-                    Button("回到今天") { vm.goToTodaySummary() }
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(AppTheme.energyBlue)
-                }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .glassSurface(cornerRadius: AppTheme.compactRadius)
-        .padding(.horizontal, AppTheme.pagePadding)
-        .padding(.top, 2)
-    }
-
-    private func dayMetric(_ title: String, _ value: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            Text(value)
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                .foregroundStyle(color)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var actionBar: some View {
@@ -369,14 +269,43 @@ struct TransactionsView: View {
                             }
                     }
                 } header: {
-                    Text(section.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.secondaryText)
+                    sectionHeader(section)
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+    }
+
+    /// 日期分组标题：左侧「M月d日 星期」，右侧同一行显示当日收入（绿）与支出（红）。
+    /// 屏幕较窄时优先保证日期完整，金额文字可等比缩小，但始终保持单行、不换行、不重叠。
+    private func sectionHeader(_ section: TransactionSection) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(section.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppTheme.secondaryText)
+                .lineLimit(1)
+                .layoutPriority(1)
+            Spacer(minLength: 4)
+            if section.showsDailyTotals {
+                HStack(spacing: 8) {
+                    Text("收入 \(MoneyFormatter.string(section.income))")
+                        .foregroundStyle(AppTheme.incomeGreen)
+                    Text("支出 \(MoneyFormatter.string(section.expense))")
+                        .foregroundStyle(AppTheme.expenseRed)
+                }
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(0)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("当日收入 \(MoneyFormatter.string(section.income))，支出 \(MoneyFormatter.string(section.expense))")
+            }
+        }
+        .textCase(nil)
+        .padding(.vertical, 2)
     }
 
     private func row(_ tx: Transaction) -> some View {

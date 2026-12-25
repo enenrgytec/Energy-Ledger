@@ -138,6 +138,34 @@ enum StatisticsService {
         }
     }
 
+    // MARK: - 首页近 7 日趋势
+
+    /// 近 7 日消费趋势：始终先生成「今天 + 前 6 个自然日」的 7 个完整日期点，再把真实账单匹配到对应日期。
+    /// - 无论数据库有无账单都返回恰好 7 个点（顺序固定从最早一天到今天），无消费日期 expense = 0，不省略；
+    /// - 金额口径与统计页/账单一致：FinanceCalculationService.isCounted（排除收入、转账、不计收支、失败/待付款；
+    ///   退款冲减当日支出且不减为负）；
+    /// - 区间用 Calendar 逐日推算，跨月/跨年/闰年正确，不使用滚动 168 小时或字符串比较。
+    static func sevenDayPoints(
+        transactions: [Transaction],
+        endingOn end: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [ChartPoint] {
+        let counted = transactions.filter(isCounted)
+        let interval = FinanceCalculationService.sevenDayInterval(endingOn: end, calendar: calendar)
+        return (0..<7).map { offset in
+            let day = calendar.date(byAdding: .day, value: offset, to: interval.start) ?? interval.start
+            let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
+            let title = "\(yearMonthDay(day, calendar: calendar)) 账单"
+            return point(
+                for: day..<max(day, next),
+                label: "\(calendar.component(.month, from: day))/\(calendar.component(.day, from: day))",
+                id: "t-\(isoDay(day, calendar: calendar))",
+                drilldownTitle: title,
+                counted: counted
+            )
+        }
+    }
+
     // MARK: - 图表数据点
 
     static func chartPoints(

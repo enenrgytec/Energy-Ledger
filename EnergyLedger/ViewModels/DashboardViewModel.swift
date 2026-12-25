@@ -14,26 +14,30 @@ final class DashboardViewModel: ObservableObject {
     @Published var reviewCount: Int = 0
     @Published var categories: [Category] = []
     @Published var budget: MonthlyBudgetSnapshot?
+    /// 单击近 7 日趋势某一天后的下钻结果（与统计页共用 TransactionDrilldownSheet）。
+    @Published var drilldownTransactions: [Transaction] = []
+    @Published var drilldownTitle: String = ""
 
     private var context: ModelContext?
+    private var allTransactions: [Transaction] = []
 
-    func bind(_ context: ModelContext) {
+    func bind(_ context: ModelContext, now: Date = Date(), calendar: Calendar = .current) {
         self.context = context
         CategoryRepository.ensureDefaults(in: context)
-        refresh()
+        refresh(now: now, calendar: calendar)
     }
 
-    func refresh() {
+    /// 重新读取数据库并计算首页数据；now / calendar 可注入用于测试跨日窗口（默认当前时间与本地日历）。
+    func refresh(now: Date = Date(), calendar: Calendar = .current) {
         guard let context else { return }
         let all = TransactionRepository.fetchAll(in: context)
+        allTransactions = all
         categories = CategoryRepository.fetchAll(in: context)
         let legacyPending = TransactionRepository.fetchPending(in: context).count
         let reviewTransactions = all.filter { $0.verificationStatus == .needsReview && $0.status != .failed }
         pendingCount = legacyPending + reviewTransactions.count
         reviewCount = reviewTransactions.count
 
-        let calendar = Calendar.current
-        let now = Date()
         let completed = all.filter { $0.status != .failed && $0.status != .pending }
         let month = FinanceCalculationService.summary(
             transactions: completed, categories: categories,
@@ -47,7 +51,9 @@ final class DashboardViewModel: ObservableObject {
         monthIncome = month.totalIncome
         monthBalance = month.net
         todayExpense = today.totalExpense
-        points = StatisticsService.chartPoints(transactions: all, period: .day, end: now, calendar: calendar)
+        // 2.4：近 7 日趋势 = 今天 + 前 6 个自然日，始终生成 7 个完整数据点（无消费日期为 0），
+        // 不再使用「只取当天 1 个点」的日统计，也不使用滚动 168 小时。
+        points = StatisticsService.sevenDayPoints(transactions: all, endingOn: now, calendar: calendar)
         recent = Array(all.filter { $0.status != .failed && $0.status != .pending }.prefix(5))
 
         let budgets = (try? context.fetch(FetchDescriptor<MonthlyBudget>())) ?? []
@@ -58,6 +64,15 @@ final class DashboardViewModel: ObservableObject {
             transactions: all, budgets: budgets, categoryBudgets: categoryBudgets,
             categories: categories, now: now, calendar: calendar
         )
+    }
+
+    /// 单击近 7 日趋势的数据点/日期区域：按该自然日的真实区间筛出当天账单。
+    func select(point: ChartPoint) {
+        let range = point.start...point.end
+        drilldownTransactions = allTransactions
+            .filter { $0.hasAmount && $0.status != .failed && $0.status != .pending && range.contains($0.transactionDate) }
+            .sorted { $0.transactionDate > $1.transactionDate }
+        drilldownTitle = point.drilldownTitle
     }
 
     func categoryName(for id: UUID?) -> String? {

@@ -183,6 +183,21 @@ enum FinanceCalculationService {
         return DateInterval(start: start, end: end)
     }
 
+    /// 近 N 个自然日（含 date 当天）：[最早一天 00:00, 次日 00:00)，按 Calendar 本地时区逐日推算，
+    /// 不使用「最近 N×24 小时」，跨月/跨年/闰年均由 Calendar 处理。
+    static func trailingDayInterval(endingOn date: Date = Date(), days: Int = 7, calendar: Calendar = .current) -> DateInterval {
+        let count = max(1, days)
+        let todayStart = calendar.startOfDay(for: date)
+        let start = calendar.date(byAdding: .day, value: -(count - 1), to: todayStart) ?? todayStart
+        let end = calendar.date(byAdding: .day, value: 1, to: todayStart) ?? todayStart.addingTimeInterval(86_400)
+        return DateInterval(start: start, end: end)
+    }
+
+    /// 首页「近 7 日消费趋势」统一区间：含今天在内的 7 个自然日 [今天-6 天 00:00, 明天 00:00)。
+    static func sevenDayInterval(endingOn date: Date = Date(), calendar: Calendar = .current) -> DateInterval {
+        trailingDayInterval(endingOn: date, days: 7, calendar: calendar)
+    }
+
     /// 自然周：周一 00:00:00 至下周一 00:00:00，不依赖系统区域设置的 firstWeekday。
     static func weekInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval {
         let startOfDay = calendar.startOfDay(for: date)

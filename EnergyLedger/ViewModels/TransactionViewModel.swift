@@ -36,6 +36,11 @@ struct TransactionSection: Identifiable {
     let title: String
     let date: Date
     let items: [Transaction]
+    /// 当日有效收入/支出（真实数据库 + 统一财务口径：退款冲减支出、转账与不计收支排除、待付款/失败排除）。
+    var expense: Decimal = 0
+    var income: Decimal = 0
+    /// 账期分组（日期分组）才显示当日收支；「按金额排序」不是日期分组，不显示。
+    var showsDailyTotals: Bool = true
 }
 
 /// 左滑删除后的可撤销快照：删除只移除 SwiftData 记录，撤销时按原始字段完整恢复（含原始分类/备注与计入标记）。
@@ -153,16 +158,9 @@ final class TransactionViewModel: ObservableObject {
     @Published var preferences: [CategoryPreference] = []
     /// 最近一次左滑删除，用于「已删除，撤销」提示条
     @Published var lastDeleted: DeletedTransactionSnapshot?
-    /// 账单页顶部「当日收支汇总」的日期，默认今天；切换日期或自然日变化后自动刷新。
-    @Published var summaryDate = Calendar.current.startOfDay(for: Date())
-    @Published var dayExpense: Decimal = 0
-    @Published var dayIncome: Decimal = 0
-    @Published var dayNet: Decimal = 0
-    @Published var dayTransactionCount: Int = 0
 
     private var context: ModelContext?
     private var undoCancellation: Task<Void, Never>?
-    private var trackedToday = Calendar.current.startOfDay(for: Date())
 
     func bind(_ context: ModelContext) {
         self.context = context
@@ -224,20 +222,6 @@ final class TransactionViewModel: ObservableObject {
         totalExpense = FinanceCalculationService.expenseNet(in: .distantPast...Date.distantFuture, transactions: items)
         totalIncome = FinanceCalculationService.incomeTotal(in: .distantPast...Date.distantFuture, transactions: items)
 
-        // 当日收支汇总：始终读取真实数据库，按当前汇总日期所在自然日计算，并遵守统一财务口径
-        // （退款冲减支出、转账/不计收支记录排除、待付款/失败记录排除）。
-        let dayRange = FinanceCalculationService.dayRange(for: summaryDate, calendar: calendar)
-        let daySummary = FinanceCalculationService.summary(
-            transactions: all,
-            categories: categories,
-            in: dayRange,
-            calendar: calendar
-        )
-        dayExpense = daySummary.totalExpense
-        dayIncome = daySummary.totalIncome
-        dayNet = daySummary.net
-        dayTransactionCount = daySummary.transactionCount
-
         let sorted: [Transaction]
         switch sort {
         case .dateDesc: sorted = items.sorted { $0.transactionDate > $1.transactionDate }
@@ -247,7 +231,7 @@ final class TransactionViewModel: ObservableObject {
         }
 
         if sort.isAmountBased {
-            sections = sorted.isEmpty ? [] : [TransactionSection(id: "amount", title: "按金额排序", date: Date(), items: sorted)]
+            sections = sorted.isEmpty ? [] : [TransactionSection(id: "amount", title: "按金额排序", date: Date(), items: sorted, showsDailyTotals: false)]
             return
         }
 
@@ -259,8 +243,27 @@ final class TransactionViewModel: ObservableObject {
             grouped[calendar.startOfDay(for: tx.transactionDate), default: []].append(tx)
         }
         let days = grouped.keys.sorted(by: sort == .dateDesc ? (>) : (<))
+        // 每个日期分组标题右侧的当日收支：读取该自然日的全部真实记录（不受列表筛选影响），
+        // 走 FinanceCalculationService 统一口径，与统计页面选择同一天的结果保持一致。
         sections = days.map { day in
-            TransactionSection(id: ISO8601DateFormatter().string(from: day), title: df.string(from: day), date: day, items: grouped[day] ?? [])
+            let dayRange = FinanceCalculationService.closedRange(
+                FinanceCalculationService.dayInterval(for: day, calendar: calendar)
+            )
+            let daySummary = FinanceCalculationService.summary(
+                transactions: all,
+                categories: categories,
+                in: dayRange,
+                calendar: calendar
+            )
+            return TransactionSection(
+                id: ISO8601DateFormatter().string(from: day),
+                title: df.string(from: day),
+                date: day,
+                items: grouped[day] ?? [],
+                expense: daySummary.totalExpense,
+                income: daySummary.totalIncome,
+                showsDailyTotals: true
+            )
         }
     }
 
@@ -271,32 +274,6 @@ final class TransactionViewModel: ObservableObject {
         useMonthFilter = false
         useDateRange = false
         searchText = ""
-        refresh()
-    }
-
-    /// 前/后一天切换当日汇总（不影响账单筛选条件）。
-    func stepSummaryDay(by delta: Int) {
-        let calendar = Calendar.current
-        summaryDate = calendar.startOfDay(for: calendar.date(byAdding: .day, value: delta, to: summaryDate) ?? summaryDate)
-        refresh()
-    }
-
-    func goToTodaySummary() {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        trackedToday = today
-        summaryDate = today
-        refresh()
-    }
-
-    /// 跨过午夜或从后台回到前台：若用户仍在看「今天」，自动切到新的今天；若在看历史日期则保持不动。
-    func handleDayChanged() {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        if calendar.isDate(summaryDate, inSameDayAs: trackedToday) {
-            summaryDate = today
-        }
-        trackedToday = today
         refresh()
     }
 

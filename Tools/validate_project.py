@@ -234,6 +234,52 @@ def run_checks(root):
           "Liquid Glass" in icon_script_text and "render_icon" in icon_script_text
           and "sd_round_rect" in icon_script_text and os.path.getsize(icon) > 200_000,
           "Tools/make_app_icon.py + opaque icon > 200KB")
+    # 2.4 极简图标：只允许一个 ¥（两撇 + 竖干 + 两横杠的单一 SDF 并集），不得有圆环/卡片/星芒/金币等装饰
+    minimal_source_ok = (
+        "glyph = np.minimum.reduce([arm_l, arm_r, stem, bar1, bar2])" in icon_script_text
+        and icon_script_text.count("glyph = np.minimum.reduce(") == 1
+        and all(token not in icon_script_text for token in ["ring_mask", "card_mask", "sparkle", "sd_circle(X", "sd_circle(gx)"])
+        and "禁止" in icon_script_text and "只保留一个玻璃质感 ¥" in icon_script_text
+    )
+    icon_pixels_ok = False
+    icon_pixel_detail = "not evaluated"
+    if icon_ok and icon_opaque:
+        try:
+            w, h, rows = _decode_png_rgb(icon)
+
+            def _px(x, y):
+                return rows[y][x * 3:x * 3 + 3]
+
+            def _lum(p):
+                return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+
+            corner_points = [(20, 20), (w - 21, 20), (20, h - 21), (w - 21, h - 21)]
+            corners = [_px(x, y) for x, y in corner_points]
+            blue_ok = all(c[2] >= 210 and c[2] - c[0] >= 50 for c in corners)
+            corner_lum = sum(_lum(c) for c in corners) / 4.0
+            center_lum = _lum(_px(w // 2, h // 2))
+            glyph_samples = [
+                _lum(_px(w // 2, int(h * 0.68))),
+                _lum(_px(int(w * 0.39), h // 2)),
+                _lum(_px(int(w * 0.61), h // 2)),
+                _lum(_px(int(w * 0.35), int(h * 0.33))),
+            ]
+            glyph_bright = sum(1 for v in glyph_samples if v >= 150) >= 3
+            bright = total = 0
+            for yy in range(0, h, 8):
+                for xx in range(0, w, 8):
+                    total += 1
+                    if _lum(_px(xx, yy)) >= 205:
+                        bright += 1
+            frac = bright / total
+            icon_pixels_ok = (h == w and blue_ok and center_lum >= corner_lum + 35
+                              and glyph_bright and 0.06 <= frac <= 0.32)
+            icon_pixel_detail = (f"corners_blue={blue_ok} center_lum={center_lum:.1f} corner_lum={corner_lum:.1f} "
+                                 f"glyph_bright={glyph_bright} bright_frac={frac:.3f}")
+        except Exception as exc:  # pragma: no cover - defensive for malformed PNG
+            icon_pixel_detail = f"decode failed: {exc}"
+    check("2.4 AppIcon is a single glass ¥ on plain blue gradient (no ring/card/sparkle/coins)",
+          minimal_source_ok and icon_pixels_ok, icon_pixel_detail)
     plists_ok = True
     for rel in [f"{APP}/Info.plist", f"{APP}/EnergyLedger.entitlements", f"{APP}/Resources/PrivacyInfo.xcprivacy"]:
         try:
@@ -332,6 +378,7 @@ def run_checks(root):
           and "static func weekRange(for date: Date = Date(), calendar: Calendar = .current) -> ClosedRange<Date>" in finance,
           "natural period intervals in FinanceCalculationService")
     stats_src = src("Services/StatisticsService.swift")
+    seven_day_src = stats_src.split("static func sevenDayPoints(")[1].split("// MARK: - 图表数据点")[0] if "static func sevenDayPoints(" in stats_src else ""
     check("2.2 statistics chart buckets follow natural periods (1 / 7 / monthDays / 12)",
           all(token in stats_src for token in [
               "drilldownTitle", "return (0..<7).map { offset in",
@@ -347,13 +394,81 @@ def run_checks(root):
           "single tap selects date point / category")
     tx_vm = src("ViewModels/TransactionViewModel.swift")
     tx_view = src("Views/Transactions/TransactionsView.swift")
-    check("2.2 transactions page daily summary reads real database with unified rules",
+    dash_vm = src("ViewModels/DashboardViewModel.swift")
+    dash_view = src("Views/Dashboard/DashboardView.swift")
+    check("2.4 home seven-day trend always builds 7 natural-day points via unified finance service",
+          all(token in dash_vm for token in ["StatisticsService.sevenDayPoints(transactions: all, endingOn: now, calendar: calendar)"])
+          and "period: .day" not in dash_vm
+          and all(token in finance for token in [
+              "static func trailingDayInterval(endingOn date: Date = Date(), days: Int = 7, calendar: Calendar = .current) -> DateInterval",
+              "calendar.date(byAdding: .day, value: -(count - 1), to: todayStart)",
+              "static func sevenDayInterval(endingOn date: Date = Date(), calendar: Calendar = .current) -> DateInterval"])
+          and all(token in stats_src for token in [
+              "static func sevenDayPoints(",
+              "let interval = FinanceCalculationService.sevenDayInterval(endingOn: end, calendar: calendar)",
+              "let counted = transactions.filter(isCounted)"])
+          and all(token in seven_day_src for token in [
+              "return (0..<7).map { offset in",
+              "let day = calendar.date(byAdding: .day, value: offset, to: interval.start) ?? interval.start",
+              "for: day..<max(day, next),"])
+          and "NSDecimalNumber(decimal: expense).doubleValue" in stats_src,
+          "FinanceCalculationService.sevenDayInterval + StatisticsService.sevenDayPoints (7 buckets, isCounted)")
+    check("2.4 home trend card renders all 7 date ticks and single-tap drilldown",
+          all(token in dash_view for token in [
+              "Chart(vm.points)", "let labels = vm.points.map(\\.label)", ".chartXScale(domain: labels)",
+              "AxisMarks(values: labels)", "chartOverlay", "SpatialTapGesture()", "handleTrendTap",
+              "TransactionDrilldownSheet", "vm.select(point: vm.points[index])"])
+          and "chartXSelection" not in dash_view and "onLongPressGesture" not in dash_view
+          and "vm.points.allSatisfy({ $0.expense == 0 })" not in dash_view
+          and "points.isEmpty" not in dash_view.split("private var trendCard")[1].split("private func handleTrendTap")[0],
+          "chart always draws 7 points; tap opens that day's ledger list")
+    check("2.4 home trend refreshes on ledger changes and midnight",
+          all(token in dash_view for token in [
+              "for: .ledgerTransactionsDidChange)", "for: .NSCalendarDayChanged)",
+              "scenePhase", "vm.refresh()", "settings.refresh()"])
+          and "allTransactions" in dash_vm and "func select(point: ChartPoint)" in dash_vm,
+          "dashboard observes ledger changes, day change and foreground activation")
+    check("2.4 transactions top daily summary card removed; daily totals live in date headers",
           all(token in tx_vm for token in [
-              "FinanceCalculationService.dayRange(for: summaryDate, calendar: calendar)",
-              "dayExpense = daySummary.totalExpense", "dayIncome = daySummary.totalIncome",
-              "dayNet = daySummary.net", "func handleDayChanged()", "func stepSummaryDay(by delta: Int)"])
-          and all(token in tx_view for token in ["dailySummaryCard", ".ledgerTransactionsDidChange", "NSCalendarDayChanged"]),
-          "daily summary follows selected day and midnight changes")
+              "expense: daySummary.totalExpense", "income: daySummary.totalIncome",
+              "FinanceCalculationService.dayInterval(for: day, calendar: calendar)",
+              "FinanceCalculationService.summary(", "showsDailyTotals"])
+          and all(token in tx_view for token in [
+              "sectionHeader(section)", "section.expense", "section.income",
+              "section.showsDailyTotals", "收入 \\(MoneyFormatter.string(section.income))",
+              "支出 \\(MoneyFormatter.string(section.expense))", "AppTheme.incomeGreen", "AppTheme.expenseRed",
+              "lineLimit(1)", "minimumScaleFactor(0.6)", "layoutPriority(1)"])
+          and not any(token in tx_view for token in [
+              "dailySummaryCard", "dayMetric(", "summaryDate", "dayExpense", "dayIncome", "dayNet",
+              "stepSummaryDay", "goToTodaySummary", "今日收支", "当日结余"])
+          and not any(token in tx_vm for token in ["dailySummaryCard", "summaryDate", "dayExpense", "dayIncome", "dayNet", "dayTransactionCount"]),
+          "large summary card deleted; date header shows green income + red expense on one line")
+    check("2.4 unified finance service drives dashboard/transactions daily totals/statistics/budget",
+          all("FinanceCalculationService" in src(rel) for rel in [
+              "ViewModels/DashboardViewModel.swift", "ViewModels/TransactionViewModel.swift",
+              "ViewModels/BudgetViewModel.swift", "Services/StatisticsService.swift"])
+          and "FinanceCalculationService.summary(" in tx_vm
+          and "StatisticsService.sevenDayPoints(" in dash_vm,
+          "single source of truth across home trend, date headers, statistics and budget")
+    v24_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV24Tests.swift")
+    required_v24 = ["testSevenDayTrendShowsAllSevenDaysWhenEveryDayHasSpending",
+                    "testSevenDayTrendShowsSevenDatesAndZerosWhenOnlyTodayHasSpending",
+                    "testSevenDayTrendKeepsFirstThreeDaysAndZerosForRest",
+                    "testSevenDayTrendCrossesMonthAndYearBoundaries",
+                    "testSevenDayTrendHandlesLeapYearFebruary",
+                    "testSevenDayTrendUpdatesAfterDeletingAllBillsOfOneDay",
+                    "testDashboardTrendReflectsImportedExcelHistory",
+                    "testDashboardSingleTapDrilldownSelectsExactDayTransactions",
+                    "testDashboardTrendShiftsWindowAfterMidnightRefresh",
+                    "testSevenDayTrendUsesUnifiedFinanceRulesForIncomeRefundTransferAndExcluded",
+                    "testAllBookkeepingEntryPointsNotifyAndRefreshSevenDayTrend"]
+    v24_text = open(v24_tests, encoding="utf-8").read() if os.path.isfile(v24_tests) else ""
+    v22_path = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV22Tests.swift")
+    v22_section_text = open(v22_path, encoding="utf-8").read() if os.path.isfile(v22_path) else ""
+    check("2.4 test suite covers seven-day trend, tap drilldown, refresh and date-header totals",
+          all(f"func {name}" in v24_text for name in required_v24)
+          and "func testTransactionSectionTotalsRefreshAfterEditDeleteAndUndo" in v22_section_text,
+          "BookkeepingV24Tests + updated BookkeepingV22Tests")
     manifest_path = os.path.join(root, "Tests", "Fixtures", "manifest.json")
     try:
         fixture_list = json.load(open(manifest_path, encoding="utf-8"))
@@ -481,6 +596,46 @@ def self_test():
          "AppIcon is opaque RGB without alpha (full-bleed square, no pre-rounded corners)"),
         ("legacy icon generator restored", lambda r: _replace(r, "Tools/make_app_icon.py", "Liquid Glass", "Legacy Flat"),
          "AppIcon drawn by Liquid Glass generator (no legacy E glyph)"),
+        ("icon ring/card/sparkle decoration restored", lambda r: _replace(r, "Tools/make_app_icon.py",
+            "glyph = np.minimum.reduce([arm_l, arm_r, stem, bar1, bar2])",
+            "ring_mask = sd_circle(X, Y, cx, cy, 300.0)\n    glyph = np.minimum.reduce([arm_l, arm_r, stem, bar1, bar2])"),
+         "2.4 AppIcon is a single glass ¥ on plain blue gradient (no ring/card/sparkle/coins)"),
+        # ===== 2.4 反面探针 =====
+        ("home trend reverts to single-day bucket", lambda r: _replace(r, f"{APP}/ViewModels/DashboardViewModel.swift",
+            "StatisticsService.sevenDayPoints(transactions: all, endingOn: now, calendar: calendar)",
+            "StatisticsService.chartPoints(transactions: all, period: .day, end: now, calendar: calendar)"),
+         "2.4 home seven-day trend always builds 7 natural-day points via unified finance service"),
+        ("seven-day window drifts to rolling hours", lambda r: _replace(r, f"{APP}/Services/FinanceCalculationService.swift",
+            "calendar.date(byAdding: .day, value: -(count - 1), to: todayStart)",
+            "date.addingTimeInterval(-Double(count - 1) * 86_400)"),
+         "2.4 home seven-day trend always builds 7 natural-day points via unified finance service"),
+        ("seven-day buckets drop to six", lambda r: _replace(r, f"{APP}/Services/StatisticsService.swift",
+            "        return (0..<7).map { offset in\n            let day = calendar.date(byAdding: .day, value: offset, to: interval.start)",
+            "        return (0..<6).map { offset in\n            let day = calendar.date(byAdding: .day, value: offset, to: interval.start)"),
+         "2.4 home seven-day trend always builds 7 natural-day points via unified finance service"),
+        ("home chart long-press restored", lambda r: _append(r, f"{APP}/Views/Dashboard/DashboardView.swift",
+            "\nprivate let v24Probe = onLongPressGesture\n"),
+         "2.4 home trend card renders all 7 date ticks and single-tap drilldown"),
+        ("home chart skips ticks", lambda r: _replace(r, f"{APP}/Views/Dashboard/DashboardView.swift",
+            "AxisMarks(values: labels)", "AxisMarks(values: .automatic)"),
+         "2.4 home trend card renders all 7 date ticks and single-tap drilldown"),
+        ("home trend ignores midnight refresh", lambda r: _replace(r, f"{APP}/Views/Dashboard/DashboardView.swift",
+            "for: .NSCalendarDayChanged)", "for: .NSCalendarDayChangedDisabled)"),
+         "2.4 home trend refreshes on ledger changes and midnight"),
+        ("home trend ignores ledger changes", lambda r: _replace(r, f"{APP}/Views/Dashboard/DashboardView.swift",
+            "for: .ledgerTransactionsDidChange)", "for: .ledgerTransactionsDidChangeDisabled)"),
+         "2.4 home trend refreshes on ledger changes and midnight"),
+        ("large daily summary card restored", lambda r: _append(r, f"{APP}/Views/Transactions/TransactionsView.swift",
+            "\nprivate let v24ProbeSummary = dailySummaryCard\n"),
+         "2.4 transactions top daily summary card removed; daily totals live in date headers"),
+        ("date header totals hardcoded to zero", lambda r: _replace(r, f"{APP}/ViewModels/TransactionViewModel.swift",
+            "expense: daySummary.totalExpense", "expense: 0"),
+         "2.4 transactions top daily summary card removed; daily totals live in date headers"),
+        ("date header totals bypass finance service", lambda r: _replace(r, f"{APP}/ViewModels/TransactionViewModel.swift",
+            "FinanceCalculationService.summary(", "LegacyDayTotals("),
+         "2.4 unified finance service drives dashboard/transactions daily totals/statistics/budget"),
+        ("2.4 test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV24Tests.swift")),
+         "2.4 test suite covers seven-day trend, tap drilldown, refresh and date-header totals"),
         # ===== 2.2 反面探针 =====
         ("verification gate restored", lambda r: _replace(r, f"{APP}/Services/TransactionService.swift",
             "verificationStatus: autoPosted ? .confirmed : .needsReview", "verificationStatus: .needsReview"),
@@ -503,10 +658,6 @@ def self_test():
         ("long press selection brought back", lambda r: _append(r, f"{APP}/Views/Statistics/StatisticsView.swift",
             "\nprivate let v22ProbeSelection = chartXSelection\n"),
          "2.2 chart single-tap drilldown (SpatialTapGesture) with no long-press/chartXSelection"),
-        ("daily summary falls back to month range", lambda r: _replace(r, f"{APP}/ViewModels/TransactionViewModel.swift",
-            "FinanceCalculationService.dayRange(for: summaryDate, calendar: calendar)",
-            "FinanceCalculationService.monthRange(for: summaryDate, calendar: calendar)"),
-         "2.2 transactions page daily summary reads real database with unified rules"),
         ("real screenshot fixture removed", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "meituan_order.png")),
          "2.2 real screenshot fixtures wired into OCR manifest"),
         ("2.2 test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV22Tests.swift")),
@@ -528,6 +679,64 @@ def self_test():
         print("NON-FALSIFIABLE PROBES:", failed_probes)
         return 1
     return 0
+
+
+def _decode_png_rgb(path):
+    """Decode an 8-bit non-interlaced RGB PNG (color type 2) to raw scanlines using only stdlib."""
+    import zlib
+    data = open(path, "rb").read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    pos = 8
+    idat = bytearray()
+    w = h = bit_depth = color_type = interlace = 0
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        ctype = data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            w, h, bit_depth, color_type, _comp, _filt, interlace = struct.unpack(">IIBBBBB", body)
+        elif ctype == b"IDAT":
+            idat += body
+        elif ctype == b"IEND":
+            break
+    if bit_depth != 8 or color_type != 2 or interlace != 0:
+        raise ValueError(f"unsupported PNG layout bit_depth={bit_depth} color_type={color_type} interlace={interlace}")
+    raw = zlib.decompress(bytes(idat))
+    bpp = 3
+    stride = w * bpp
+    rows = []
+    prev = bytearray(stride)
+    ptr = 0
+    for _y in range(h):
+        ftype = raw[ptr]
+        ptr += 1
+        line = bytearray(raw[ptr:ptr + stride])
+        ptr += stride
+        if ftype == 1:
+            for i in range(bpp, stride):
+                line[i] = (line[i] + line[i - bpp]) & 255
+        elif ftype == 2:
+            for i in range(stride):
+                line[i] = (line[i] + prev[i]) & 255
+        elif ftype == 3:
+            for i in range(stride):
+                a = line[i - bpp] if i >= bpp else 0
+                line[i] = (line[i] + ((a + prev[i]) >> 1)) & 255
+        elif ftype == 4:
+            for i in range(stride):
+                a = line[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[i] = (line[i] + pr) & 255
+        elif ftype != 0:
+            raise ValueError(f"unsupported PNG filter {ftype}")
+        rows.append(line)
+        prev = line
+    return w, h, rows
 
 
 def _patch_byte(root, rel, offset, value):

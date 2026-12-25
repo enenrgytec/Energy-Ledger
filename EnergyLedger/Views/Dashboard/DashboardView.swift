@@ -246,6 +246,9 @@ struct DashboardView: View {
                 BarMark(x: .value("日期", point.label), y: .value("支出", point.expense))
                     .foregroundStyle(AppTheme.energyBlue)
                     .cornerRadius(5)
+                    // 柱子的无障碍标签与柱顶金额标签完全一致（Swift Charts 默认只暴露日期与数值，
+                    // 不会把 annotation 文本放入辅助功能树），VoiceOver 与 UI 测试都会读到「12/24 支出 ¥11.55」
+                    .accessibilityLabel("\(point.label) 支出 \(point.expenseLabel)")
                     .annotation(position: .top, alignment: .center, spacing: 2) {
                         // 每根柱子正上方直接显示当天总消费金额（含零消费 ¥0.00），始终可见、无需点击
                         Text(point.expenseLabel)

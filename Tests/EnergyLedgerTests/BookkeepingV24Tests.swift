@@ -66,11 +66,13 @@ final class BookkeepingV24Tests: XCTestCase {
         points.map(\.expense)
     }
 
-    private func assertSpendings(_ points: [ChartPoint], _ expected: [Double], accuracy: Double = 0.0001,
+    private func assertSpendings(_ points: [ChartPoint], _ expected: [Double], _ message: String = "",
+                                 accuracy: Double = 0.0001,
                                  file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(points.count, expected.count, "数据点数量", file: file, line: line)
+        let prefix = message.isEmpty ? "" : "\(message)："
+        XCTAssertEqual(points.count, expected.count, "\(prefix)数据点数量", file: file, line: line)
         for (index, value) in expected.enumerated() where index < points.count {
-            XCTAssertEqual(points[index].expense, value, accuracy: accuracy, "第 \(index) 天支出", file: file, line: line)
+            XCTAssertEqual(points[index].expense, value, accuracy: accuracy, "\(prefix)第 \(index) 天支出", file: file, line: line)
         }
     }
 

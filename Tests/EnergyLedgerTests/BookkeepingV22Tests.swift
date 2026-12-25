@@ -126,10 +126,11 @@ final class BookkeepingV22Tests: XCTestCase {
             lines.append(ln(row.date, midY: top, x: 0.03, width: 0.20, height: 0.022, confidence: 0.95))
             lines.append(ln(row.time, midY: top - 0.046, x: 0.035, width: 0.19, height: 0.022, confidence: 0.95))
             if row.splitAmountAndName {
-                // OCR 把金额与商户名拆成两个文本框（同一水平带）
-                let parts = row.amountLine.split(separator: "-", maxSplits: 2)
-                let amountText = String(parts[0]).trimmingCharacters(in: .whitespaces)
-                let nameText = String(parts.last ?? "")
+                // OCR 把金额与商户名拆成两个文本框（同一水平带）：金额框 "-2.00"，商户框 "学一食堂二层15"
+                let body = row.amountLine.hasPrefix("-") ? String(row.amountLine.dropFirst()) : row.amountLine
+                let parts = body.split(separator: "-", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                let amountText = "-" + (parts.first ?? "")
+                let nameText = parts.count > 1 ? parts[1] : ""
                 lines.append(ln(amountText, midY: top - 0.012, x: 0.34, width: 0.15, height: 0.030, confidence: 0.96))
                 lines.append(ln(nameText, midY: top - 0.012, x: 0.53, width: 0.30, height: 0.030, confidence: 0.93))
             } else {
@@ -206,7 +207,13 @@ final class BookkeepingV22Tests: XCTestCase {
         XCTAssertTrue((tx.paymentMethod ?? "").contains("卡账户"))
         let categories = CategoryRepository.fetchAll(in: context)
         XCTAssertEqual(categories.first { $0.id == tx.categoryID }?.name, "餐饮美食")
-        XCTAssertTrue(tx.transactionDate < date(2026, 12, 25, 12, 0, 0))
+        // 入库时间按运行环境本地日历解析自 2026-12-25 11:57:50（不能用固定 UTC+8 日历直接比较绝对时刻）
+        let stored = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: tx.transactionDate)
+        XCTAssertEqual(stored.year, 2026)
+        XCTAssertEqual(stored.month, 12)
+        XCTAssertEqual(stored.day, 25)
+        XCTAssertEqual(stored.hour, 11)
+        XCTAssertEqual(stored.minute, 57)
     }
 
     // MARK: - 黑名单与商户清洗
@@ -275,7 +282,10 @@ final class BookkeepingV22Tests: XCTestCase {
         XCTAssertEqual(stored.first?.id, tx.id)
         let categories = CategoryRepository.fetchAll(in: context)
         let categoryName = categories.first { $0.id == tx.categoryID }?.name
-        XCTAssertEqual(categoryName, "其他支出", "商户无法判断分类时兜底为其他支出，绝不落入收入分类")
+        // 页面有「骑手/商家已接单」外卖上下文 → 备注「外卖订单」→ 可判断时分类为餐饮美食；
+        // 无论何种兜底都绝不落入任何收入分类。
+        XCTAssertEqual(categoryName, "餐饮美食")
+        XCTAssertNotEqual(categoryName, "其他收入")
     }
 
     func testLowConfidenceAndAmbiguousCandidatesStillAutoPost() throws {

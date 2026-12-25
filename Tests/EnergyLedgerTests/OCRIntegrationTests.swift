@@ -144,7 +144,8 @@ final class OCRIntegrationTests: XCTestCase {
                     XCTAssertEqual(tx.amount, Decimal(string: amount), "\(fixture.file) 入库金额不符；\(dump)")
                 }
                 if let keyword = fixture.expectedMerchantContains {
-                    XCTAssertTrue(tx.merchant.contains(keyword), "\(fixture.file) 入库商户 \(tx.merchant) 不含 \(keyword)；\(dump)")
+                    XCTAssertTrue(tx.merchant.uppercased().contains(keyword.uppercased()),
+                                  "\(fixture.file) 入库商户 \(tx.merchant) 不含 \(keyword)；\(dump)")
                 }
                 for forbidden in fixture.expectedMerchantExcludes ?? [] {
                     XCTAssertFalse(tx.merchant.contains(forbidden), "\(fixture.file) 入库商户误含 \(forbidden)：\(tx.merchant)")

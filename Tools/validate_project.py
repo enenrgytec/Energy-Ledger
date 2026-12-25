@@ -216,13 +216,24 @@ def run_checks(root):
           "TabView(selection:" in swift.get(f"{APP}/Views/RootView.swift", ""), "native tab bar hit-testing")
     icon = os.path.join(root, APP, "Resources", "Assets.xcassets", "AppIcon.appiconset", "AppIcon.png")
     icon_ok = False
+    icon_opaque = False
     if os.path.exists(icon):
         with open(icon, "rb") as f:
-            head = f.read(24)
+            head = f.read(26)
         if head[:8] == b"\x89PNG\r\n\x1a\n":
             w, h = struct.unpack(">II", head[16:24])
             icon_ok = (w, h) == (1024, 1024)
+            # PNG IHDR color type: 2 = truecolor RGB（无 alpha，整张不透明）→ 无透明背景、无预加圆角白边
+            icon_opaque = icon_ok and head[25] == 2
     check("AppIcon is 1024x1024 PNG", icon_ok)
+    check("AppIcon is opaque RGB without alpha (full-bleed square, no pre-rounded corners)", icon_opaque,
+          "PNG color type must be 2 (RGB); RGBA/transparent corners are rejected")
+    icon_script = os.path.join(root, "Tools", "make_app_icon.py")
+    icon_script_text = open(icon_script, encoding="utf-8").read() if os.path.isfile(icon_script) else ""
+    check("AppIcon drawn by Liquid Glass generator (no legacy E glyph)",
+          "Liquid Glass" in icon_script_text and "render_icon" in icon_script_text
+          and "sd_round_rect" in icon_script_text and os.path.getsize(icon) > 200_000,
+          "Tools/make_app_icon.py + opaque icon > 200KB")
     plists_ok = True
     for rel in [f"{APP}/Info.plist", f"{APP}/EnergyLedger.entitlements", f"{APP}/Resources/PrivacyInfo.xcprivacy"]:
         try:
@@ -466,6 +477,10 @@ def self_test():
          "2.0 unified finance service drives dashboard/budget/statistics"),
         ("xlsx fixture deleted", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "xlsx", "wechat_bill.xlsx")),
          "2.0 xlsx fixtures present"),
+        ("AppIcon regains alpha channel", lambda r: _patch_byte(r, f"{APP}/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png", 25, 6),
+         "AppIcon is opaque RGB without alpha (full-bleed square, no pre-rounded corners)"),
+        ("legacy icon generator restored", lambda r: _replace(r, "Tools/make_app_icon.py", "Liquid Glass", "Legacy Flat"),
+         "AppIcon drawn by Liquid Glass generator (no legacy E glyph)"),
         # ===== 2.2 反面探针 =====
         ("verification gate restored", lambda r: _replace(r, f"{APP}/Services/TransactionService.swift",
             "verificationStatus: autoPosted ? .confirmed : .needsReview", "verificationStatus: .needsReview"),
@@ -513,6 +528,13 @@ def self_test():
         print("NON-FALSIFIABLE PROBES:", failed_probes)
         return 1
     return 0
+
+
+def _patch_byte(root, rel, offset, value):
+    path = os.path.join(root, rel)
+    with open(path, "r+b") as f:
+        f.seek(offset)
+        f.write(bytes([value]))
 
 
 def _append(root, rel, text):

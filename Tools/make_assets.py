@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""生成 Assets.xcassets 的颜色集与 AppIcon.png（不依赖第三方库）。"""
+"""生成 Assets.xcassets 的颜色集；AppIcon 委托给 make_app_icon.py（Liquid Glass，需要 Pillow + numpy）。"""
 import json
 import math
 import os
 import struct
 import zlib
+
+from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "EnergyLedger", "Resources", "Assets.xcassets")
@@ -51,31 +53,6 @@ def make_png(path, size, pixel_fn):
         f.write(png)
 
 
-def app_icon_pixel(x, y, size):
-    # 1024x1024 圆角蓝色渐变底 + 白色 Energy "E" 标志
-    nx, ny = x / size, y / size
-    radius = 0.215
-    cx = min(max(nx, radius), 1 - radius)
-    cy = min(max(ny, radius), 1 - radius)
-    dist = math.hypot(nx - cx, ny - cy)
-    alpha = 255 if dist <= radius else max(0, int(255 * (radius + 1.5 / size - dist) * size / 1.5))
-    if alpha == 0:
-        return (0, 0, 0, 0)
-    t = (nx + ny) * 0.5
-    r = int(18 + 32 * t)
-    g = int(116 + 56 * t)
-    b = int(235 + 20 * t)
-    # E 字形：竖干 + 三横
-    in_e = False
-    if 0.33 <= nx <= 0.41 and 0.28 <= ny <= 0.72:
-        in_e = True
-    if 0.33 <= nx <= 0.67 and (0.28 <= ny <= 0.35 or 0.465 <= ny <= 0.535 or 0.65 <= ny <= 0.72):
-        in_e = True
-    if in_e:
-        return (255, 255, 255, alpha)
-    return (r, g, b, alpha)
-
-
 def main():
     write_json(os.path.join(ASSETS, "Contents.json"), {
         "info": {"author": "xcode", "version": 1}
@@ -101,7 +78,10 @@ def main():
                    color_set(light, dark, name))
 
     icon_dir = os.path.join(ASSETS, "AppIcon.appiconset")
-    make_png(os.path.join(icon_dir, "AppIcon.png"), 1024, app_icon_pixel)
+    # App 图标由 Liquid Glass 生成器绘制（1024×1024 不透明 RGB PNG，无透明通道/无预加圆角）。
+    from make_app_icon import ICON_PATH, render_icon
+    img = render_icon()
+    Image.fromarray(img, mode="RGB").save(ICON_PATH, format="PNG", optimize=True)
     write_json(os.path.join(icon_dir, "Contents.json"), {
         "images": [{
             "filename": "AppIcon.png",
@@ -111,7 +91,7 @@ def main():
         }],
         "info": {"author": "xcode", "version": 1}
     })
-    print("Assets generated:", len(colors), "color sets + AppIcon.png")
+    print("Assets generated:", len(colors), "color sets + AppIcon.png (Liquid Glass)")
 
 
 if __name__ == "__main__":

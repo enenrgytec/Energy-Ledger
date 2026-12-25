@@ -346,11 +346,14 @@ final class BookkeepingV251Tests: XCTestCase {
         let staged = try BackupImportFileStaging.stage(url: external)
         defer { try? FileManager.default.removeItem(at: staged.stagedURL) }
 
-        let tempRoot = FileManager.default.temporaryDirectory.standardizedFileURL.path
-        XCTAssertTrue(staged.stagedURL.standardizedFileURL.path.hasPrefix(tempRoot),
-                      "暂存副本必须位于 App 临时目录：\(staged.stagedURL.path)")
+        let tempRoot = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        let stagedPath = staged.stagedURL.resolvingSymlinksInPath().standardizedFileURL.path
+        XCTAssertTrue(stagedPath.hasPrefix(tempRoot + "/EnergyLedgerImport/"),
+                      "暂存副本必须位于 App 临时目录的 EnergyLedgerImport 子目录：\(stagedPath) / \(tempRoot)")
         XCTAssertNotEqual(staged.stagedURL.standardizedFileURL, external.standardizedFileURL)
-        XCTAssertTrue(staged.stagedURL.lastPathComponent.contains("EnergyLedgerImport"))
+        XCTAssertEqual(staged.stagedURL.deletingLastPathComponent().lastPathComponent, "EnergyLedgerImport")
+        XCTAssertTrue(staged.stagedURL.lastPathComponent.hasSuffix("带空格 的旧备份.json"),
+                      "暂存文件名保留原文件名：\(staged.stagedURL.lastPathComponent)")
         XCTAssertEqual(staged.fileName, "带空格 的旧备份.json")
         XCTAssertEqual(staged.byteCount, sourceData.count)
         XCTAssertEqual(staged.data, sourceData)

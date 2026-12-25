@@ -495,7 +495,7 @@ final class BookkeepingV25Tests: XCTestCase {
         }
 
         if let err = backupError(try BackupService.parse(data: Data(), now: now)) {
-            XCTAssertEqual(err, .invalidFormat)
+            XCTAssertEqual(err, .emptyFile)
         }
 
         let duplicate = try JSONSerialization.data(withJSONObject: [

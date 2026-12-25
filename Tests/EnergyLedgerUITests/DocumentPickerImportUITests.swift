@@ -44,22 +44,25 @@ final class DocumentPickerImportUITests: XCTestCase {
         XCTAssertTrue(fileName.waitForExistence(timeout: 25),
                       "系统文档选择器未显示 legacy_real_export.json")
         attachScreenshot(app, name: "01-document-picker-with-legacy-json")
-        if !fileName.isHittable { app.swipeUp() }
-        fileName.tap()
+        // iOS 26 文档选择器里点 StaticText 只高亮不选中：直接点它所在的 Cell
+        // （label 形如 “legacy_real_export.json, json, 6:23 PM, 437 KB”）。
+        // Documents 里同时放着校园卡截图（2.7 种子）时网格有两项，按 label 找 Cell 仍稳定命中。
+        let fileCell = app.cells.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
+        if fileCell.exists {
+            fileCell.tap()
+        } else {
+            if !fileName.isHittable { app.swipeUp() }
+            fileName.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
 
         var previewShown = waitForPreviewOrAlert(app, timeout: 18)
         if !previewShown && app.alerts.firstMatch.exists {
             failForAlert(app, prefix: "选择文件后弹出导入错误提示")
             return
         }
-        if !previewShown && fileName.exists {
-            // 选择器仍停留：点击静态文本可能只高亮未触发行选中，改点所在单元格 / 文本中心再试一次
-            let cell = app.cells.containing(.staticText, identifier: fileName.label).firstMatch
-            if cell.exists {
-                cell.tap()
-            } else {
-                fileName.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            }
+        if !previewShown && fileCell.exists {
+            // 第一次点 Cell 未触发选中时，再点 Cell 中心一次
+            fileCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             previewShown = waitForPreviewOrAlert(app, timeout: 15)
             if !previewShown && app.alerts.firstMatch.exists {
                 failForAlert(app, prefix: "选择文件后弹出导入错误提示")

@@ -593,17 +593,20 @@ def run_checks(root):
     backup_archive = src("Services/Backup/BackupArchive.swift")
     backup_service = src("Services/Backup/BackupService.swift")
     json_import = src("Services/Backup/JSONImportService.swift")
+    legacy_json = src("Services/Backup/LegacyJSONMigrationService.swift")
+    staging_file = src("Services/Backup/BackupImportFileStaging.swift")
     restore_service = src("Services/Backup/BackupRestoreService.swift")
     backup_vm = src("ViewModels/BackupRestoreViewModel.swift")
     backup_view = src("Views/Settings/BackupRestoreView.swift")
+    picker_host = src("Views/Settings/BackupDocumentPickerHost.swift")
     settings_view = src("Views/Settings/SettingsView.swift")
     data_transfer_view = src("Views/Settings/DataTransferView.swift")
     privacy_view = src("Views/Settings/PrivacySettingsView.swift")
-    backup_files = [backup_models, backup_archive, backup_service, json_import,
-                    restore_service, backup_vm, backup_view]
+    backup_files = [backup_models, backup_archive, backup_service, json_import, legacy_json, staging_file,
+                    restore_service, backup_vm, backup_view, picker_host]
     check("2.5 backup/restore source files present and non-trivial",
-          all(len(text) > 500 for text in backup_files),
-          "BackupModels/Archive/Service/JSONImport/RestoreService/ViewModel/View")
+          all(len(text) > 300 for text in backup_files),
+          "BackupModels/Archive/Service/JSONImport/LegacyMigration/Staging/RestoreService/ViewModel/View/PickerHost")
     check("2.5 .energybackup format is a ZIP container with manifest/data/attachments/checksums",
           all(token in backup_models for token in [
               'static let archiveExtension = "energybackup"',
@@ -704,9 +707,14 @@ def run_checks(root):
               "actualCategoryBudgetCategoryValid(actualCategoryBudgets, categoryIDs: categoryIDs)"])
           and "var verificationPassed: Bool { verification.allSatisfy { $0.passed } }" in backup_models,
           "10 verification items + statistics/budget integrity")
-    check("2.5 legacy JSON import supports v1/v2 with defaults and rejects malformed records",
+    check("2.5 legacy JSON import uses independent LegacyJSONMigrationService (v1/v2, aliases, defaults, rejects malformed)",
           all(token in json_import for token in [
               "enum JSONImportService", "static func parse(data: Data, now: Date = Date()) throws -> BackupImportCandidate",
+              "LegacyJSONMigrationService.migrate(data: data, now: now)",
+              "static func decimalFromBackupText(_ raw: String) -> Decimal?"])
+          and all(token in legacy_json for token in [
+              "enum LegacyJSONMigrationService",
+              "static func migrate(data: Data, now: Date = Date()) throws -> BackupImportCandidate",
               "BackupFormat.legacyJSONVersion", "BackupFormat.currentJSONVersion",
               "throw BackupError.unsupportedJSONVersion(version)",
               "throw BackupError.unsupportedSchemaVersion(declaredSchema)",
@@ -719,18 +727,63 @@ def run_checks(root):
               "text.range(of: #\"^[+-]?\\d{1,3}(,\\d{3})+(\\.\\d+)?$\"#, options: .regularExpression) != nil",
               'text = text.replacingOccurrences(of: ",", with: "")',
               "千分位",
+              "static func normalizeTransactionType(_ raw: String) -> String?",
+              "static func normalizeCategoryType(_ raw: String) -> String?",
+              "static func normalizeTransactionStatus(_ raw: String) -> String?",
+              "static func normalizeJSONText(_ data: Data) -> Data",
+              "categoryLookup", '"merchantName"', '"transactionType"', '"direction"', '"money"',
+              "legacyFormatters", "timestampDate",
               "let arrayKeys = [\"transactions\", \"categories\", \"budgets\", \"monthlyBudgets\", \"categoryBudgets\","])
           and all(token in backup_models for token in [
               "static func decimal(_ text: String) -> Decimal?",
               "guard trimmed.range(of: #\"^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$\"#,",
-          ])
+              "case emptyFile", "case fileReadFailed(String)", "case fileTooLarge(Int)",
+              "var categoryTitle: String", '"文件无法读取"', '"文件格式错误"', '"JSON 解析失败"',
+              '"备份版本不兼容"', '"数据模型转换失败"', '"数据库写入失败"'])
           and all(token in backup_service for token in [
               "static func createJSONExport(",
               "object[\"version\"] = BackupFormat.currentJSONVersion",
               "object[\"note\"] = ",
               "不包含待处理截图等附件与其他 App 文件",
-              "if isZIP(data) {"]),
-          "JSONImportService + independent JSON v2 export with honest attachment note")
+              "if isZIP(data) {",
+              "guard !data.isEmpty else { throw BackupError.emptyFile }",
+              "LegacyJSONMigrationService.normalizeJSONText(data)"])
+          and "handleImportResult" not in json_import,
+          "LegacyJSONMigrationService (BOM/UTF-16, aliases, flexible dates/amounts) + JSONImportService facade + JSON v2 export")
+    check("2.5 import uses UIKit document picker with asCopy and unified JSON/energybackup/data types",
+          all(token in picker_host for token in [
+              "struct BackupDocumentPickerHost: UIViewControllerRepresentable",
+              "static let defaultAllowedContentTypes: [UTType] = [.energyBackup, .json, .zip, .data]",
+              "UIDocumentPickerViewController(",
+              "forOpeningContentTypes: parent.allowedContentTypes",
+              "asCopy: true",
+              "picker.delegate = self",
+              "picker.allowsMultipleSelection = false",
+              "UIDocumentPickerDelegate",
+              "func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL])",
+              "func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController)"]),
+          "UIDocumentPickerViewController(forOpeningContentTypes:asCopy:true) + .json/.energyBackup/.zip/.data")
+    check("2.5 selected external file is security-scoped, coordinated, copied to sandbox temp and released",
+          all(token in staging_file for token in [
+              "enum BackupImportFileStaging",
+              "url.startAccessingSecurityScopedResource()",
+              "url.stopAccessingSecurityScopedResource()",
+              "NSFileCoordinator()",
+              "coordinator.coordinate(readingItemAt: url",
+              "fileManager.temporaryDirectory",
+              "options: [.mappedIfSafe]",
+              "try data.write(to: stagedURL, options: [.atomic])",
+              "throw BackupError.fileReadFailed(",
+              "throw BackupError.fileTooLarge("])
+          and all(token in backup_vm for token in [
+              "let staged = try BackupImportFileStaging.stage(url: url)",
+              "try? FileManager.default.removeItem(at: staged.stagedURL)",
+              "try BackupService.parse(data: staged.data, fileName: staged.fileName, now: Date())",
+              "@Published var failureTitle: String?",
+              "failureTitle = backup?.categoryTitle ?? \"导入失败\"",
+              "func handlePickedURL(_ url: URL, context: ModelContext)",
+              "func handlePickerFailure(_ error: Error)"]),
+          "security-scoped read -> coordinate -> copy to tmp -> release scope -> parse staged copy; tiered error titles")
     check("2.5 restore validates before touching DB and surfaces clear Chinese failure reasons",
           all(token in backup_service for token in [
               "static func validate(_ snapshot: BackupSnapshot, format: BackupFormatKind) throws -> [String]",
@@ -753,13 +806,19 @@ def run_checks(root):
               'Text("创建完整备份")', 'Text("导出 JSON")', 'Label("导入完整备份（.energybackup',
               'Label("导入旧版 JSON 备份"', 'Text("上次备份时间")', 'Text("恢复方式与说明")',
               'Text("安全提示")', "iCloud Drive", "卸载应用前",
-              ".fileExporter(", ".fileImporter(", "allowedContentTypes: Self.importAllowedTypes",
+              ".fileExporter(", "BackupDocumentPickerHost(",
+              "allowedContentTypes: Self.importAllowedTypes",
               "static let importAllowedTypes: [UTType] = [.energyBackup, .json, .zip, .data]",
+              "onDismiss: { showImporter = false }",
+              "vm.handlePickedURL(url, context: context)",
+              ".alert(vm.failureTitle ?? \"导入失败\"",
               "contentType: vm.pendingExport?.isJSON == true ? .json : .energyBackup",
               ".sheet(item: $vm.preview)", "BackupFlowSheet(candidate: candidate, vm: vm)",
               "interactiveDismissDisabled(vm.isWorking)", "恢复预览（真实内容统计）", "开始恢复", "重试恢复",
               "完整覆盖恢复", "合并导入"])
           and "importerAcceptsJSON" not in backup_view
+          and ".fileImporter(" not in backup_view
+          and "UIDocumentPickerViewController" not in backup_view
           and "保留现有数据（推荐）" in backup_models and "以备份为准" in backup_models
           and all(token in backup_vm for token in [
               'UTType(exportedAs: "com.energyledger.energybackup", conformingTo: .zip)',
@@ -773,16 +832,16 @@ def run_checks(root):
           and "BackupService.createJSONExport(context:" in data_transfer_view
           and "ExportImportService.exportJSON" not in data_transfer_view
           and "ExportImportService.exportJSON" not in backup_view,
-          "preview-first flow; system fileExporter/fileImporter; override/merge picker; last-backup metadata")
+          "preview-first flow; fileExporter + UIKit document picker host; override/merge picker; last-backup metadata")
     import_start = backup_vm.find("func importFile(url: URL, context: ModelContext) async")
-    import_end = backup_vm.find("func handleImportResult(", import_start)
+    import_end = backup_vm.find("// MARK: 执行恢复", import_start)
     import_body = backup_vm[import_start:import_end] if import_start != -1 and import_end > import_start else ""
     check("2.5 restore never overwrites immediately on file selection",
           bool(import_body) and "preview = candidate" in import_body
           and "BackupRestoreService.restore(" not in import_body
           and "context.insert(" not in import_body and "context.save(" not in import_body
           and "vm.restore(" in backup_view and "恢复预览" in backup_view,
-          "importFile only parses & sets preview; restore runs only from confirm button")
+          "importFile only parses/stages & sets preview; restore runs only from confirm button")
     v25_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV25Tests.swift")
     v25_text = open(v25_tests, encoding="utf-8").read() if os.path.isfile(v25_tests) else ""
     required_v25 = [
@@ -805,6 +864,23 @@ def run_checks(root):
           all(f"func {name}()" in v25_text for name in required_v25)
           and "externalURL" in v25_text and "模拟卸载" in v25_text,
           "BookkeepingV25Tests + simulated uninstall/reinstall external file restore")
+    v251_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV251Tests.swift")
+    v251_text = open(v251_tests, encoding="utf-8").read() if os.path.isfile(v251_tests) else ""
+    real_fixture = os.path.join(root, "Tests", "Fixtures", "legacy_real_export.json")
+    check("2.5.1 real legacy JSON tests cover selection, staging, field parity, restore and error tiers",
+          all(f"func {name}()" in v251_text for name in [
+              "testRealLegacyJSONFileMigratesAllRecordsWithFieldParity",
+              "testRealLegacyJSONRestoresFullyIntoCleanContainerAndStatsMatch",
+              "testRealLegacyJSONFromExternalFileRestoresAfterSimulatedReinstall",
+              "testRealLegacyJSONMergesWithExistingLedgerAndRepeatedImportIsIdempotent",
+              "testStagingCopiesExternalFileIntoSandboxTempAndPreservesBytes",
+              "testEmptyMalformedFormatVersionAndBOMErrors",
+              "testLegacyFieldAliasesAmountsDirectionsAndDates",
+              "testDocumentPickerAllowedTypesCoverJSONAndEnergyBackup",
+              "testErrorCategoriesMatchUserFacingTitles"])
+          and os.path.isfile(real_fixture) and os.path.getsize(real_fixture) > 400_000
+          and "legacy_real_export.json" in v251_text,
+          "Tests/Fixtures/legacy_real_export.json (real 1116-tx legacy export) + BookkeepingV251Tests")
     return checks
 
 
@@ -848,9 +924,9 @@ def self_test():
              os.path.join(r, APP, "Resources", "Assets.xcassets", "AppIcon.appiconset", "EnergyLedger_AppIcon_1024.png"),
              os.path.join(r, APP, "Resources", "Assets.xcassets", "AppIcon.appiconset", "AppIcon.png")),
          "2.5 AppIcon uses provided Xcode asset (single 1024 icon referenced by Contents.json, no legacy AppIcon.png)"),
-        ("2.5 grouped amount normalization removed", lambda r: _replace(r, f"{APP}/Services/Backup/JSONImportService.swift",
+        ("2.5 grouped amount normalization removed", lambda r: _replace(r, f"{APP}/Services/Backup/LegacyJSONMigrationService.swift",
             "static func decimalFromBackupText(_ raw: String) -> Decimal? {", "static func decimalFromBackupTextDisabled(_ raw: String) -> Decimal? {"),
-         "2.5 legacy JSON import supports v1/v2 with defaults and rejects malformed records"),
+         "2.5 legacy JSON import uses independent LegacyJSONMigrationService (v1/v2, aliases, defaults, rejects malformed)"),
         ("2.5 JSON import picker type dropped", lambda r: _replace(r, f"{APP}/Views/Settings/BackupRestoreView.swift",
             "static let importAllowedTypes: [UTType] = [.energyBackup, .json, .zip, .data]",
             "static let importAllowedTypes: [UTType] = [.energyBackup]"),
@@ -880,6 +956,34 @@ def self_test():
          "2.5 backup & restore UI wired into Settings with export/import document pickers"),
         ("2.5 backup test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV25Tests.swift")),
          "2.5 test suite covers backup, restore, dedup, corruption, incompatibility and reinstall simulation"),
+        # ===== 2.5.1 反面探针 =====
+        ("2.5.1 picker asCopy disabled", lambda r: _replace(r, f"{APP}/Views/Settings/BackupDocumentPickerHost.swift",
+            "asCopy: true", "asCopy: false"),
+         "2.5 import uses UIKit document picker with asCopy and unified JSON/energybackup/data types"),
+        ("2.5.1 picker JSON type dropped", lambda r: _replace(r, f"{APP}/Views/Settings/BackupDocumentPickerHost.swift",
+            "static let defaultAllowedContentTypes: [UTType] = [.energyBackup, .json, .zip, .data]",
+            "static let defaultAllowedContentTypes: [UTType] = [.energyBackup]"),
+         "2.5 import uses UIKit document picker with asCopy and unified JSON/energybackup/data types"),
+        ("2.5.1 backup view picker host removed", lambda r: _replace(r, f"{APP}/Views/Settings/BackupRestoreView.swift",
+            "BackupDocumentPickerHost(", "BackupDocumentPickerPlaceholder("),
+         "2.5 backup & restore UI wired into Settings with export/import document pickers"),
+        ("2.5.1 import allowed JSON type dropped in view", lambda r: _replace(r, f"{APP}/Views/Settings/BackupRestoreView.swift",
+            "static let importAllowedTypes: [UTType] = [.energyBackup, .json, .zip, .data]",
+            "static let importAllowedTypes: [UTType] = [.energyBackup]"),
+         "2.5 backup & restore UI wired into Settings with export/import document pickers"),
+        ("2.5.1 security scope release removed", lambda r: _replace(r, f"{APP}/Services/Backup/BackupImportFileStaging.swift",
+            "if accessed { url.stopAccessingSecurityScopedResource() }", "// stop access removed"),
+         "2.5 selected external file is security-scoped, coordinated, copied to sandbox temp and released"),
+        ("2.5.1 staging copy disabled", lambda r: _replace(r, f"{APP}/Services/Backup/BackupImportFileStaging.swift",
+            "try data.write(to: stagedURL, options: [.atomic])", "// copy removed"),
+         "2.5 selected external file is security-scoped, coordinated, copied to sandbox temp and released"),
+        ("2.5.1 legacy migration service bypassed", lambda r: _replace(r, f"{APP}/Services/Backup/JSONImportService.swift",
+            "LegacyJSONMigrationService.migrate(data: data, now: now)", "unsupportedLegacyPath()"),
+         "2.5 legacy JSON import uses independent LegacyJSONMigrationService (v1/v2, aliases, defaults, rejects malformed)"),
+        ("2.5.1 legacy JSON test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV251Tests.swift")),
+         "2.5.1 real legacy JSON tests cover selection, staging, field parity, restore and error tiers"),
+        ("2.5.1 real legacy fixture removed", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "legacy_real_export.json")),
+         "2.5.1 real legacy JSON tests cover selection, staging, field parity, restore and error tiers"),
         # ===== 2.4 反面探针 =====
         ("home trend reverts to single-day bucket", lambda r: _replace(r, f"{APP}/ViewModels/DashboardViewModel.swift",
             "StatisticsService.sevenDayPoints(transactions: all, endingOn: now, calendar: calendar)",

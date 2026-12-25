@@ -78,6 +78,8 @@ final class BackupRestoreViewModel: ObservableObject {
     @Published var progressValue: Double = 0
     @Published var progressText = ""
     @Published var errorMessage: String?
+    /// 失败分类标题（文件无法读取 / 文件格式错误 / JSON 解析失败 / 版本不兼容 / 数据模型转换失败 / 数据库写入失败）
+    @Published var failureTitle: String?
     @Published var statusMessage: String?
     @Published var preview: BackupImportCandidate?
     @Published var report: BackupRestoreReport?
@@ -229,44 +231,47 @@ final class BackupRestoreViewModel: ObservableObject {
 
     // MARK: 导入解析（先预览，不立即写入）
 
+    /// 系统文件选择器返回 URL 后的入口：复制到临时目录 → 识别格式 → 解析迁移 → 展示恢复预览。
+    /// 不会在解析阶段写入数据库；真正恢复必须在预览页由用户确认恢复方式后执行。
+    func handlePickedURL(_ url: URL, context: ModelContext) {
+        Task { await self.importFile(url: url, context: context) }
+    }
+
+    func handlePickerFailure(_ error: Error) {
+        failureTitle = "文件无法读取"
+        errorMessage = "无法打开所选文件：\(error.localizedDescription)"
+    }
+
     func importFile(url: URL, context: ModelContext) async {
         guard !isWorking else { return }
         isWorking = true
         errorMessage = nil
+        failureTitle = nil
         statusMessage = nil
         report = nil
+        let startedAt = Date()
         defer { isWorking = false }
-        setProgress("正在读取「\(url.lastPathComponent)」…", 0.15)
+        setProgress("正在读取「\(url.lastPathComponent)」并复制到应用临时目录…", 0.12)
         await Task.yield()
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: url)
-            setProgress("正在识别格式、解压并校验 SHA-256 完整性…", 0.55)
+            let staged = try BackupImportFileStaging.stage(url: url)
+            defer { try? FileManager.default.removeItem(at: staged.stagedURL) }
+            setProgress("已读取 \(BackupFormatting.bytes(staged.byteCount))，正在识别格式与备份版本…", 0.4)
             await Task.yield()
-            let candidate = try BackupService.parse(data: data, fileName: url.lastPathComponent, now: Date())
+            let candidate = try BackupService.parse(data: staged.data, fileName: staged.fileName, now: Date())
+            setProgress("正在解析并校验金额、分类关联、重复标识与数据模型…", 0.8)
+            await Task.yield()
+            // 确保系统文件选择器的关闭动画已结束，避免恢复预览 Sheet 与选择器退场冲突
+            let elapsed = Date().timeIntervalSince(startedAt)
+            if elapsed < 0.65 {
+                try? await Task.sleep(nanoseconds: UInt64((0.65 - elapsed) * 1_000_000_000))
+            }
             setProgress("校验通过：共 \(candidate.preview.transactionCount) 笔账单，等待确认恢复方式。", 1.0)
             preview = candidate
         } catch {
-            errorMessage = (error as? BackupError)?.errorDescription ?? "导入失败：\(error.localizedDescription)"
-        }
-    }
-
-    func handleImportResult(_ result: Result<[URL], Error>, context: ModelContext) {
-        switch result {
-        case .success(let urls):
-            guard let url = urls.first else { return }
-            Task { await self.importFile(url: url, context: context) }
-        case .failure(let error):
-            if !isCancellation(error) {
-                errorMessage = "无法打开文件：\(error.localizedDescription)"
-            }
-        }
-    }
-
-    func handleImportFailure(_ error: Error) {
-        if !isCancellation(error) {
-            errorMessage = "无法打开文件：\(error.localizedDescription)"
+            let backup = error as? BackupError
+            failureTitle = backup?.categoryTitle ?? "导入失败"
+            errorMessage = backup?.errorDescription ?? "导入失败：\(error.localizedDescription)"
         }
     }
 
@@ -290,11 +295,15 @@ final class BackupRestoreViewModel: ObservableObject {
             )
             setProgress("恢复完成，正在核对数量、关联、统计与预算…", 0.95)
             await Task.yield()
+            errorMessage = nil
+            failureTitle = nil
             report = result
             refreshCounts(context: context)
             setProgress(result.verificationPassed ? "恢复完成，全部校验通过。" : "恢复完成，但有校验项未通过，请查看报告。", 1.0)
         } catch {
-            errorMessage = (error as? BackupError)?.errorDescription ?? "恢复失败：\(error.localizedDescription)"
+            let backup = error as? BackupError
+            failureTitle = backup?.categoryTitle ?? "恢复失败"
+            errorMessage = backup?.errorDescription ?? "恢复失败：\(error.localizedDescription)"
             refreshCounts(context: context)
         }
     }
@@ -303,11 +312,13 @@ final class BackupRestoreViewModel: ObservableObject {
         preview = nil
         report = nil
         errorMessage = nil
+        failureTitle = nil
     }
 
     func clearStatus() {
         statusMessage = nil
         errorMessage = nil
+        failureTitle = nil
     }
 
     // MARK: 元数据

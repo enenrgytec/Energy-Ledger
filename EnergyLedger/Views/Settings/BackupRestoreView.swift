@@ -17,21 +17,21 @@ struct BackupRestoreView: View {
     @State private var showImporter = false
 
     /// 导入文件选择器统一类型（不随入口切换）：
-    /// - `.energyBackup`：新版 .energybackup 完整备份
     /// - `.json`：旧版 v1 / 新版 v2 独立 JSON 备份
-    /// - `.zip` / `.data`：被改名、经其它 App 转存或扩展名未注册的备份文件也必须可见可选，
+    /// - `.energyBackup`：新版 .energybackup 完整备份
+    /// - `.zip` / `.data`（public.data）：被改名、经其它 App 转存或扩展名未注册的备份文件也必须可见可选，
     ///   避免出现“文件不是灰的但点不中”；文件内容由 BackupService.parse 严格校验并给出中文失败原因。
-    private static let importAllowedTypes: [UTType] = [.energyBackup, .json, .zip, .data]
+    static let importAllowedTypes: [UTType] = [.energyBackup, .json, .zip, .data]
 
     var body: some View {
         List {
             backupSection
             currentDataSection
             restoreSection
+            if let status = vm.statusMessage { statusSection(status) }
+            if let error = vm.errorMessage, vm.preview == nil { errorSection(error) }
             guideSection
             safetySection
-            if let status = vm.statusMessage { statusSection(status) }
-            if let error = vm.errorMessage { errorSection(error) }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("备份与恢复")
@@ -52,13 +52,41 @@ struct BackupRestoreView: View {
             vm.finishExport(result)
             vm.refreshCounts(context: context)
         }
-        .fileImporter(
-            isPresented: $showImporter,
-            allowedContentTypes: Self.importAllowedTypes,
-            allowsMultipleSelection: false
-        ) { result in
-            vm.handleImportResult(result, context: context)
+        // 使用 UIKit 文档选择器（asCopy: true，见 BackupDocumentPickerHost）：
+        // 由系统把 iCloud Drive / 文件 App / 第三方提供商的文件复制到 App 临时目录，
+        // 不依赖 File Provider 的原地开放权限（SwiftUI 的文件导入器在该场景下会出现选不中/读不到）。
+        .background(
+            BackupDocumentPickerHost(
+                isPresented: showImporter,
+                allowedContentTypes: Self.importAllowedTypes,
+                onPick: { result in
+                    switch result {
+                    case .success(let url):
+                        vm.handlePickedURL(url, context: context)
+                    case .failure(let error):
+                        vm.handlePickerFailure(error)
+                    }
+                },
+                onDismiss: { showImporter = false }
+            )
+            .accessibilityHidden(true)
+        )
+        .alert(vm.failureTitle ?? "导入失败", isPresented: importFailureAlert) {
+            Button("知道了", role: .cancel) { vm.clearStatus() }
+        } message: {
+            Text(vm.errorMessage ?? "")
         }
+    }
+
+    /// 仅当导入阶段失败（尚未显示恢复预览/报告）时弹出明确错误提示；
+    /// 恢复阶段的错误在恢复流程 Sheet 内就地显示并支持重试。
+    private var importFailureAlert: Binding<Bool> {
+        Binding(
+            get: { vm.preview == nil && vm.report == nil && vm.errorMessage != nil },
+            set: { newValue in
+                if !newValue { vm.clearStatus() }
+            }
+        )
     }
 
     // MARK: 备份区域
@@ -206,7 +234,7 @@ struct BackupRestoreView: View {
         } header: {
             Text("恢复")
         } footer: {
-            Text("两个入口都支持选择 .energybackup 完整备份与 .json 备份（旧版 v1 仅含账单/分类/预算子集，新版 v2 为完整数据与设置但不含附件字节）。文件选择器统一显示这两类文件，由文件内容自动识别格式；损坏、被篡改、版本不兼容或缺少附件的文件会被拒绝并说明原因。")
+            Text("两个入口都使用系统文档选择器，同时支持 .json 与 .energybackup（以及被改名/转存的文件）。选择后会先把文件复制到应用临时目录再解析，iCloud Drive 与第三方文件提供商的文件也能正常选中读取。文件内容自动识别格式：损坏、空文件、格式错误、版本不兼容或缺少附件的文件会被拒绝并说明具体原因。")
         }
     }
 
@@ -374,7 +402,7 @@ private struct BackupFlowSheet: View {
             }
 
             if let error = vm.errorMessage {
-                Section("恢复失败") {
+                Section(vm.failureTitle ?? "恢复失败") {
                     Text(error).font(.caption).foregroundStyle(AppTheme.expenseRed)
                     Text("原始数据库已保留（未发生部分覆盖），你可以重新尝试或取消。").font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }

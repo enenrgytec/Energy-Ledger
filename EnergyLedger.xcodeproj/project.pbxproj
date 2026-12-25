@@ -23,10 +23,12 @@
 		6A00D61BD58B549A02210889 /* PlanningModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6323750FF8C76257101350BA; };
 		76CE3D873084D579A5FADAA1 /* Transaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0A941A95D25FB5BD63D2C3; };
 		2DB1064684BCD3024F1748F5 /* BackupArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89A622B1E82BC464831C4A1C; };
+		47468F06B1CD5D5C1C7B2EE3 /* BackupImportFileStaging.swift in Sources */ = {isa = PBXBuildFile; fileRef = B839F516A81487D61BEC7177; };
 		90C0B1D07C66217A38FE42FC /* BackupModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F52DAB7FEB72C797F222865E; };
 		A1AAB2A7307A1CD47778832E /* BackupRestoreService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33577FA80A65FA142DC72284; };
 		3361B8101E71ED45B1FF7277 /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D719A2EEE3139C7D13957A9B; };
 		B2C4A74DE570B0C154F6C7A6 /* JSONImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F56B11279CED8CD46B8CA2; };
+		90125D4743DE62F434D45539 /* LegacyJSONMigrationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF4E64AB1D6EDC3C25E702A6; };
 		529F7F885D67F8EF3CF5DE28 /* CategoryClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDF86B953A449339F4A6BDD1; };
 		A101CF99DB3BAC9203B2CA40 /* DuplicateDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C9F11B9356493B3694D1145; };
 		7FD43CB3DFEDFE71AC7E52A0 /* ExcelImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74F1DD28F780260B9B982D7C; };
@@ -64,6 +66,7 @@
 		5C46CBA8A5846BD8578E6EE6 /* ExcelImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 093C9DAE17145B9A26A1D75C; };
 		642A8E6A715F7CA0BEC88FC4 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C05191024ABCCAD6606F9519; };
 		98BCB84439446C1E1D23529C /* AutoSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BEA47AB52EBAF9D9541E0DE; };
+		8456A4F1C8CB3AC2401A94FF /* BackupDocumentPickerHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B148AB3791B2A5D36CA8065; };
 		5AB55A33B6CE709B049369C2 /* BackupRestoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5B10276D431B75A03323F2; };
 		ADDBC83152FA5DBE30D445D0 /* CategorySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F5DEE2D06EEFB61517589F5; };
 		8469EFF275D5070449C8B4DB /* DataTransferView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A220A4B5F17164B43DED1560; };
@@ -81,6 +84,7 @@
 		A3B7D30BCC6ACA48C36BA88B /* VoiceBookkeepingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9773540E7B4E0719AEDA8A6; };
 		C9FFF9C2FA539274394E41A6 /* BookkeepingV22Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FBC22F40A28CDACDA45BC92; };
 		220648789E2D7AE1E388B0F3 /* BookkeepingV24Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23BCFBFD3C315B6A1C3434DF; };
+		FA3523F4E916967281450495 /* BookkeepingV251Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47063EADDD88D16F18822629; };
 		C6B37D386DB77F11C5756358 /* BookkeepingV25Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8AF525B4F479E1B0C4CBCE5; };
 		CE843C8F1D04D2607A055AAD /* ClassificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6853323A7D2D4D767CD19F7; };
 		6A34EE90991CC37C523DA386 /* ConfidenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCBEB6E72393E9FBF7EA1D76; };
@@ -129,10 +133,12 @@
 		6323750FF8C76257101350BA /* PlanningModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlanningModels.swift"; sourceTree = "<group>"; };
 		6B0A941A95D25FB5BD63D2C3 /* Transaction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Transaction.swift"; sourceTree = "<group>"; };
 		89A622B1E82BC464831C4A1C /* BackupArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupArchive.swift"; sourceTree = "<group>"; };
+		B839F516A81487D61BEC7177 /* BackupImportFileStaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupImportFileStaging.swift"; sourceTree = "<group>"; };
 		F52DAB7FEB72C797F222865E /* BackupModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupModels.swift"; sourceTree = "<group>"; };
 		33577FA80A65FA142DC72284 /* BackupRestoreService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupRestoreService.swift"; sourceTree = "<group>"; };
 		D719A2EEE3139C7D13957A9B /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupService.swift"; sourceTree = "<group>"; };
 		14F56B11279CED8CD46B8CA2 /* JSONImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "JSONImportService.swift"; sourceTree = "<group>"; };
+		AF4E64AB1D6EDC3C25E702A6 /* LegacyJSONMigrationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LegacyJSONMigrationService.swift"; sourceTree = "<group>"; };
 		EDF86B953A449339F4A6BDD1 /* CategoryClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CategoryClassifier.swift"; sourceTree = "<group>"; };
 		6C9F11B9356493B3694D1145 /* DuplicateDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DuplicateDetector.swift"; sourceTree = "<group>"; };
 		74F1DD28F780260B9B982D7C /* ExcelImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExcelImportService.swift"; sourceTree = "<group>"; };
@@ -170,6 +176,7 @@
 		093C9DAE17145B9A26A1D75C /* ExcelImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExcelImportView.swift"; sourceTree = "<group>"; };
 		C05191024ABCCAD6606F9519 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RootView.swift"; sourceTree = "<group>"; };
 		3BEA47AB52EBAF9D9541E0DE /* AutoSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AutoSetupView.swift"; sourceTree = "<group>"; };
+		1B148AB3791B2A5D36CA8065 /* BackupDocumentPickerHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupDocumentPickerHost.swift"; sourceTree = "<group>"; };
 		2E5B10276D431B75A03323F2 /* BackupRestoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupRestoreView.swift"; sourceTree = "<group>"; };
 		1F5DEE2D06EEFB61517589F5 /* CategorySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CategorySettingsView.swift"; sourceTree = "<group>"; };
 		A220A4B5F17164B43DED1560 /* DataTransferView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataTransferView.swift"; sourceTree = "<group>"; };
@@ -187,6 +194,7 @@
 		B9773540E7B4E0719AEDA8A6 /* VoiceBookkeepingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoiceBookkeepingView.swift"; sourceTree = "<group>"; };
 		6FBC22F40A28CDACDA45BC92 /* BookkeepingV22Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV22Tests.swift"; sourceTree = "<group>"; };
 		23BCFBFD3C315B6A1C3434DF /* BookkeepingV24Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV24Tests.swift"; sourceTree = "<group>"; };
+		47063EADDD88D16F18822629 /* BookkeepingV251Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV251Tests.swift"; sourceTree = "<group>"; };
 		B8AF525B4F479E1B0C4CBCE5 /* BookkeepingV25Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV25Tests.swift"; sourceTree = "<group>"; };
 		F6853323A7D2D4D767CD19F7 /* ClassificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ClassificationTests.swift"; sourceTree = "<group>"; };
 		BCBEB6E72393E9FBF7EA1D76 /* ConfidenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ConfidenceTests.swift"; sourceTree = "<group>"; };
@@ -343,10 +351,12 @@
 			isa = PBXGroup;
 			children = (
 				89A622B1E82BC464831C4A1C /* BackupArchive.swift */,
+				B839F516A81487D61BEC7177 /* BackupImportFileStaging.swift */,
 				F52DAB7FEB72C797F222865E /* BackupModels.swift */,
 				33577FA80A65FA142DC72284 /* BackupRestoreService.swift */,
 				D719A2EEE3139C7D13957A9B /* BackupService.swift */,
 				14F56B11279CED8CD46B8CA2 /* JSONImportService.swift */,
+				AF4E64AB1D6EDC3C25E702A6 /* LegacyJSONMigrationService.swift */,
 			);
 			path = "Backup";
 			sourceTree = "<group>";
@@ -426,6 +436,7 @@
 			isa = PBXGroup;
 			children = (
 				3BEA47AB52EBAF9D9541E0DE /* AutoSetupView.swift */,
+				1B148AB3791B2A5D36CA8065 /* BackupDocumentPickerHost.swift */,
 				2E5B10276D431B75A03323F2 /* BackupRestoreView.swift */,
 				1F5DEE2D06EEFB61517589F5 /* CategorySettingsView.swift */,
 				A220A4B5F17164B43DED1560 /* DataTransferView.swift */,
@@ -482,6 +493,7 @@
 			children = (
 				6FBC22F40A28CDACDA45BC92 /* BookkeepingV22Tests.swift */,
 				23BCFBFD3C315B6A1C3434DF /* BookkeepingV24Tests.swift */,
+				47063EADDD88D16F18822629 /* BookkeepingV251Tests.swift */,
 				B8AF525B4F479E1B0C4CBCE5 /* BookkeepingV25Tests.swift */,
 				F6853323A7D2D4D767CD19F7 /* ClassificationTests.swift */,
 				BCBEB6E72393E9FBF7EA1D76 /* ConfidenceTests.swift */,
@@ -590,10 +602,12 @@
 				6A00D61BD58B549A02210889 /* PlanningModels.swift in Sources */,
 				76CE3D873084D579A5FADAA1 /* Transaction.swift in Sources */,
 				2DB1064684BCD3024F1748F5 /* BackupArchive.swift in Sources */,
+				47468F06B1CD5D5C1C7B2EE3 /* BackupImportFileStaging.swift in Sources */,
 				90C0B1D07C66217A38FE42FC /* BackupModels.swift in Sources */,
 				A1AAB2A7307A1CD47778832E /* BackupRestoreService.swift in Sources */,
 				3361B8101E71ED45B1FF7277 /* BackupService.swift in Sources */,
 				B2C4A74DE570B0C154F6C7A6 /* JSONImportService.swift in Sources */,
+				90125D4743DE62F434D45539 /* LegacyJSONMigrationService.swift in Sources */,
 				529F7F885D67F8EF3CF5DE28 /* CategoryClassifier.swift in Sources */,
 				A101CF99DB3BAC9203B2CA40 /* DuplicateDetector.swift in Sources */,
 				7FD43CB3DFEDFE71AC7E52A0 /* ExcelImportService.swift in Sources */,
@@ -631,6 +645,7 @@
 				5C46CBA8A5846BD8578E6EE6 /* ExcelImportView.swift in Sources */,
 				642A8E6A715F7CA0BEC88FC4 /* RootView.swift in Sources */,
 				98BCB84439446C1E1D23529C /* AutoSetupView.swift in Sources */,
+				8456A4F1C8CB3AC2401A94FF /* BackupDocumentPickerHost.swift in Sources */,
 				5AB55A33B6CE709B049369C2 /* BackupRestoreView.swift in Sources */,
 				ADDBC83152FA5DBE30D445D0 /* CategorySettingsView.swift in Sources */,
 				8469EFF275D5070449C8B4DB /* DataTransferView.swift in Sources */,
@@ -655,6 +670,7 @@
 			files = (
 				C9FFF9C2FA539274394E41A6 /* BookkeepingV22Tests.swift in Sources */,
 				220648789E2D7AE1E388B0F3 /* BookkeepingV24Tests.swift in Sources */,
+				FA3523F4E916967281450495 /* BookkeepingV251Tests.swift in Sources */,
 				C6B37D386DB77F11C5756358 /* BookkeepingV25Tests.swift in Sources */,
 				CE843C8F1D04D2607A055AAD /* ClassificationTests.swift in Sources */,
 				6A34EE90991CC37C523DA386 /* ConfidenceTests.swift in Sources */,

@@ -156,7 +156,7 @@ enum BackupService {
     // MARK: 解析（自动识别 .energybackup / JSON）
 
     static func parse(data: Data, fileName: String? = nil, now: Date = Date()) throws -> BackupImportCandidate {
-        guard !data.isEmpty else { throw BackupError.invalidFormat }
+        guard !data.isEmpty else { throw BackupError.emptyFile }
         if isZIP(data) {
             let unpacked = try BackupArchive.unpack(data)
             let snapshot = BackupSnapshot(
@@ -178,9 +178,14 @@ enum BackupService {
             let warnings = try validate(snapshot, format: .energyBackup)
             return makeCandidate(format: .energyBackup, manifest: unpacked.manifest, snapshot: snapshot, warnings: warnings)
         }
-        let head = data.prefix(64)
-        if let first = head.first(where: { !isWhitespace($0) }), first == UInt8(ascii: "{") {
-            return try JSONImportService.parse(data: data, now: now)
+        // JSON 路线：兼容 UTF-8 BOM、UTF-16 BOM 以及以 "[" 开头的非法结构（交给迁移层给出明确原因）
+        let normalized = LegacyJSONMigrationService.normalizeJSONText(data)
+        guard !normalized.isEmpty else { throw BackupError.emptyFile }
+        guard let first = normalized.first(where: { !isWhitespace($0) }) else {
+            throw BackupError.invalidJSON("文件内容为空或只包含空白字符")
+        }
+        if first == UInt8(ascii: "{") || first == UInt8(ascii: "[") {
+            return try JSONImportService.parse(data: normalized, now: now)
         }
         throw BackupError.invalidFormat
     }

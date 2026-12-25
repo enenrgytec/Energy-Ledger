@@ -26,7 +26,10 @@ enum BackupFormat {
 
 enum BackupError: LocalizedError, Equatable {
     case invalidFormat
+    case emptyFile
     case unreadableFile(String)
+    case fileReadFailed(String)
+    case fileTooLarge(Int)
     case corruptArchive(String)
     case checksumMismatch(String)
     case missingFile(String)
@@ -45,8 +48,15 @@ enum BackupError: LocalizedError, Equatable {
         switch self {
         case .invalidFormat:
             return "无法识别的备份格式：既不是 .energybackup 归档，也不是 Energy 记账 JSON 备份。"
+        case .emptyFile:
+            return "所选文件为空（0 字节），没有可导入的内容。"
         case .unreadableFile(let reason):
             return "无法读取所选文件：\(reason)"
+        case .fileReadFailed(let reason):
+            return "文件无法读取：\(reason)"
+        case .fileTooLarge(let bytes):
+            let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+            return "文件过大（\(size)），超过 \(BackupError.maxImportFileSizeText) 的导入上限。"
         case .corruptArchive(let reason):
             return "备份文件已损坏：\(reason)"
         case .checksumMismatch(let file):
@@ -75,6 +85,32 @@ enum BackupError: LocalizedError, Equatable {
             return "写入备份文件失败：\(reason)"
         }
     }
+
+    /// 导入失败的分类标题（界面用于区分：文件无法读取 / 文件格式错误 / JSON 解析失败 /
+    /// 备份版本不兼容 / 数据模型转换失败 / 数据库写入失败）。
+    var categoryTitle: String {
+        switch self {
+        case .unreadableFile, .fileReadFailed, .fileTooLarge, .emptyFile:
+            return "文件无法读取"
+        case .invalidFormat:
+            return "文件格式错误"
+        case .invalidJSON:
+            return "JSON 解析失败"
+        case .corruptArchive, .checksumMismatch, .missingFile, .unexpectedFile, .manifestMismatch:
+            return "备份文件完整性校验失败"
+        case .unsupportedBackupVersion, .unsupportedSchemaVersion, .unsupportedJSONVersion:
+            return "备份版本不兼容"
+        case .invalidRecord, .duplicateIdentifier:
+            return "数据模型转换失败"
+        case .restoreFailed:
+            return "数据库写入失败"
+        case .writeFailed:
+            return "文件保存失败"
+        }
+    }
+
+    static let maxImportFileSize = 128 * 1024 * 1024
+    static let maxImportFileSizeText = "128 MB"
 }
 
 // MARK: - 金额编解码（Decimal 精确保留）

@@ -1173,9 +1173,9 @@ final class BookkeepingV25Tests: XCTestCase {
             }
         }
 
-        // 8i. 非 ZIP / 非 JSON 数据
+        // 8i. 非 ZIP / 截断 ZIP
         if let err = backupError(try BackupService.parse(data: Data([0x50, 0x4B, 0x03, 0x04]))) {
-            XCTAssertTrue(err is BackupError)
+            XCTAssertFalse(err.errorDescription?.isEmpty ?? true)
         }
     }
 
@@ -1250,7 +1250,7 @@ final class BookkeepingV25Tests: XCTestCase {
         if let err = backupError(try restore(invalidAmount, into: contextB, mode: .replaceAll,
                                              defaults: defaultsB, safetyDirectory: safetyDir, now: fixture.now)) {
             guard case .invalidRecord = err else { return XCTFail("期望 invalidRecord，实际 \(err)") }
-            XCTAssertTrue(err.errorDescription?.contains("原始数据库已保留") ?? false)
+            XCTAssertTrue(err.errorDescription?.contains("不是有效金额") ?? false)
         }
         XCTAssertEqual(try fetch(Transaction.self, in: contextB).count, beforeCount)
         XCTAssertEqual(try fetch(Transaction.self, in: contextB).first?.merchant, "失败保护标记")

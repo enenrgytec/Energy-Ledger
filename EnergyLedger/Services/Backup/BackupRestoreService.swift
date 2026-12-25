@@ -15,7 +15,18 @@ enum BackupLocalStore {
         let dir = directory ?? safetyBackupDirectory()
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent(fileName)
+            // 同一秒内多次恢复时不覆盖先前的恢复前安全备份：自动追加序号后缀
+            var url = dir.appendingPathComponent(fileName)
+            if FileManager.default.fileExists(atPath: url.path) {
+                let base = (fileName as NSString).deletingPathExtension
+                let ext = (fileName as NSString).pathExtension
+                var index = 2
+                repeat {
+                    let suffix = ext.isEmpty ? "-\(index)" : "-\(index).\(ext)"
+                    url = dir.appendingPathComponent(base + suffix)
+                    index += 1
+                } while FileManager.default.fileExists(atPath: url.path)
+            }
             try data.write(to: url, options: [.atomic])
             return url
         } catch {

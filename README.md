@@ -10,12 +10,12 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 |---|---|---|
 | Xcode 工程 | `EnergyLedger.xcodeproj` | 含 App + Unit Test 两个 Target、共享 Scheme |
 | 应用源码 | `EnergyLedger/` | SwiftUI + SwiftData + Vision + App Intents + CryptoKit |
-| 单元测试 | `Tests/EnergyLedgerTests/` | 解析 / 分类 / 去重 / 置信度 / 退款 / 统计 / OCR 集成 / 方向识别与商户规则 / 统一财务口径与预算 / 手动记账与规则学习 / XLSX 导入 / 咔皮真实账单 / 语音记账 / 照片统一入账 / 左滑删除撤销（共 99 个用例） |
+| 单元测试 | `Tests/EnergyLedgerTests/` | 解析 / 分类 / 去重 / 置信度 / 退款 / 统计 / OCR 集成 / 方向识别与商户规则 / 统一财务口径与预算 / 手动记账与规则学习 / XLSX 导入 / 咔皮真实账单 / 语音记账 / 照片统一入账 / 左滑删除撤销 / 2.2 商户提取・自动入账・自然周期・单击下钻（共 116 个用例） |
 | 快捷指令方案 | `Shortcuts/ShortcutConfiguration.json` | 动作序列与背板绑定参考 |
-| 测试夹具 | `Tests/Fixtures/` | 真实 Vision OCR 可读合成英文图 + XLSX 夹具（`xlsx/wechat_bill.xlsx`、`bank_simple.xlsx`、`formula_cache.xlsx`、`kapi_bill.xlsx` 咔皮记账真实结构 1112 条） |
-| 工程脚本 | `Tools/` | 生成 pbxproj、资源、OCR/XLSX 夹具，静态验收（43 项）与反面自检（15 项），`build_ipa.sh` macOS 一键打包，`github_ipa_pipeline.py` / `github_run.py` 云端构建与结果拉取 |
+| 测试夹具 | `Tests/Fixtures/` | 真实 Vision OCR 可读合成英文图、两张真实截图（美团外卖订单详情 `meituan_order.png`、学校食堂卡账户流水 `school_canteen.jpg`）+ XLSX 夹具（`xlsx/wechat_bill.xlsx`、`bank_simple.xlsx`、`formula_cache.xlsx`、`kapi_bill.xlsx` 咔皮记账真实结构 1112 条） |
+| 工程脚本 | `Tools/` | 生成 pbxproj、资源、OCR/XLSX 夹具、Liquid Glass 图标生成器（`make_app_icon.py`），静态验收（53 项）与反面自检（27 项），`build_ipa.sh` macOS 一键打包，`github_ipa_pipeline.py` / `github_run.py` 云端构建与结果拉取 |
 | 文档 | `Docs/` | 安装配置、背板教程、IPA 打包说明、架构整改报告、测试报告、iOS 系统限制说明 |
-| CI 工作流 | `.github/workflows/` | `ui-verify.yml`（iOS 26 模拟器单测 + 明暗截图）、`build-unsigned-ipa.yml`（Release 真机 SDK 未签名 IPA）、`build-ipa.yml`（签名打包） |
+| CI 工作流 | `.github/workflows/` | `ui-verify.yml`（iOS 26 模拟器单测 + 明暗/主屏图标截图）、`build-unsigned-ipa.yml`（Release 真机 SDK 未签名 IPA）、`build-ipa.yml`（签名打包） |
 
 ## 2.0 升级要点
 
@@ -42,6 +42,19 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - **统一来源架构**：语音、照片/相册、截图、Excel 统一输出 `TransactionDraft` 或统一入账服务 `TransactionIngestionService`（分类归一化 → 去重 → 同一 SwiftData 数据库 → 预算提醒）；来源标记 screenshot / photo / voice / excel / manual，账单筛选新增照片/语音来源。
 - **数据模型扩展**：`Transaction` 新增可选字段 `originalDescription`、`originalCategory`、`includeInIncomeExpense`、`includeInBudget`、`transferInAccount`、`transferOutAccount`，旧库轻量迁移默认计入收支/预算；新增默认分类「资金往来（支出/收入）」「经营收入」。
 
+## 2.2 升级要点（OCR、财务统计与 UI 全面修复）
+
+> 2.2 起规则以本节为准：**识别到有效金额即直接入账，不再有任何核实门槛**；2.1 说明中「待核实 / 方向 unknown 保存不计收支」已被取代（仅「金额未识别」或「待付款」且无金额时保留待补充记录；方向不明默认按「支出」入账，绝不默认收入）。
+
+- **基于坐标与页面结构的商户提取**：新建 `MerchantExtractionService`，读取 Vision 原生 `boundingBox`（归一化、左下原点、y 越大越靠上），把页面划分为订单/状态区、商户信息区、商品费用区、金额区、交易状态区，优先级为：①显式标签（商户/商家名称/收款方/交易对方…）②商家信息区域 ③金额同行（`-2.00-学一食堂二层15`、金额右侧同带文本）④商品费用/商品信息区域 ⑤商户特征词（店/餐厅/食堂/公司/超市…）→ 平台规则库 ⑥平台名兜底 ⑦上下文兜底，识别不到写「未知商户」，绝不用状态词冒充商户。
+- **状态词黑名单**：处理中、支付中、支付成功、商家已接单、骑手正在赶往商家、骑手已取货、配送中、预计送达、订单已完成、退款处理中、联系商家、联系骑手、申请售后、订单详情、更多、分享（及待取货/已送达/待评价等扩展词）永不可成为商户；商户名统一清洗（截断 `>`/`›`/「进商家粉丝群」/「合计」/「共 N 件」等后缀、去标签前缀、去首尾标点）。
+- **金额识别更稳**：金额候选按标签权重 + 坐标靠上（分差 ≤0.045 视为同分比位置）+ 金额从大到小排序；`-2.00-学一食堂二层15` 只取 `-2.00`，名称中的数字（如 15）不再误当金额；「预计送达 17:19」不再被当交易时间。
+- **彻底取消核实门槛**：`autoPostable = 有有效金额 && 非待付款页`——商户未知/分类不确定/OCR 置信度低/金额候选多/无交易时间都不再阻断，识别到金额直接保存并标记已确认（`verificationStatus = .confirmed`），成功入账后发出 `ledgerTransactionsDidChange` 通知，首页/账单/统计/预算实时同步；方向不明默认支出（绝不默认收入）；用户随时可编辑，编辑后状态为「已修改」。
+- **账单页当日收支汇总**：顶部卡片显示当日支出 / 当日收入 / 当日净结余 / 有效交易笔数，全部来自真实数据库经统一财务口径 `FinanceCalculationService` 计算；支持前后一天、日期选择、回到今天；退款冲减支出不计收入、转账与排除收支记录不参与；跨日（`NSCalendarDayChanged` / 进入前台 / 正在看今天时自动切到新一天）与交易变动后实时刷新；浏览历史日期时不被新一天强行切换。
+- **自然周期统计重构**：`FinanceCalculationService` 统一半开区间 `[start, end)`——日 `[当天 00:00, 次日 00:00)`；周为自然周（周一起始，`weekInterval` 不依赖 `firstWeekday`）；月 `[当月 1 日, 下月 1 日)`；年 `[1 月 1 日, 次年 1 月 1 日)`；全部用 `Calendar` 与本地时区，正确处理跨月/跨年/闰年（2024-02 有 29 天、跨年周 2026-12-28～2027-01-03）；周/月/年分别给出每日趋势（周 7 点、按月天数、年 12 个月）、分类占比、笔数、平均每日支出与月均消费。
+- **统计图表单击下钻**：Swift Charts 趋势图通过 `chartOverlay` + `SpatialTapGesture` 按触点横坐标定位数据点，无需长按、不与页面滚动冲突：日/周/月单击某天看当日账单，年单击某月看当月账单，分类环图（Canvas 绘制）单击扇区或分类行看该分类账单；弹出对应期间真实账单列表（`TransactionDrilldownSheet`）。
+- **Liquid Glass 新 App 图标**：`Tools/make_app_icon.py` 程序化生成 1024×1024 RGB 不透明 PNG（2× 超采样 + SDF 抗锯齿）：蓝/冰蓝/青渐变底 + 倾斜磨砂玻璃卡片 + 透明货币圆环 + 玻璃 ¥ + 星芒；无透明背景、不预加圆角与白边，由系统圆角遮罩裁切；已替换 `Assets.xcassets/AppIcon.appiconset/AppIcon.png`，模拟器主屏实拍与未签名 IPA 内 `AppIcon60x60@2x.png` / `AppIcon76x76@2x~ipad.png` / `Assets.car` 均已核对。
+
 ## 编译与运行
 
 1. 在 **macOS + Xcode 15.0+**（推荐 Xcode 16+ / iOS 26 SDK 以获得 Liquid Glass）打开 `EnergyLedger.xcodeproj`。
@@ -62,11 +75,11 @@ TEAM_ID=你的10位TeamID bash Tools/build_ipa.sh
 
 本次开发在 **Windows 沙箱** 完成，本机没有 Xcode / Swift 编译器 / iPhone 真机，因此编译与测试均在 **GitHub Actions `macos-15` + Xcode 26.3** 上执行：
 
-- ✅ 工程与全部 Swift 源码已交付；本地静态验收 `43/43 PASS`，反面开关 `15/15` 可证伪（`python Tools/validate_project.py`、`python Tools/validate_project.py --self-test`）。
-- ✅ 云端 **iOS 26 模拟器单元测试 99 个用例 / 0 失败**（run `51730997540`，`** TEST SUCCEEDED **`），模拟器 Debug 构建 `** BUILD SUCCEEDED **`；覆盖咔皮真实账单 1112/926/186 全量导入、语音/照片入账、左滑删除撤销。
-- ✅ 云端在 iPhone 17 Pro Max 模拟器上完成启动与明/暗双外观截图（`ui_dark.png` 409K、`ui_light.png` 567K），run `51730997540` 全部步骤 success。
-- ✅ 云端 Release `iphoneos` 编译通过（run `51730998572`），产出未签名 `build/EnergyLedger-unsigned.ipa`（1.37 MB / 1,436,477 字节）：21 个条目、二进制 5,991,888 字节、含 `Metadata.appintents` 7 项、仅 `zh-Hans.lproj`，Info.plist 已包含麦克风/语音识别/相机权限说明。
-- ⏳ **真机背板双击端到端测试尚未执行**，需在真实 iPhone 上完成（见 `Docs/测试报告.md` 的待执行清单）；未签名 IPA 无法安装到未越狱真机，真机安装需用自己的 Development Team 重新签名或用 `build-ipa.yml` 配置证书。
+- ✅ 工程与全部 Swift 源码已交付；本地静态验收 `53/53 PASS`，反面开关 `27/27` 可证伪（`python Tools/validate_project.py`、`python Tools/validate_project.py --self-test`）。
+- ✅ 云端 **iOS 26 模拟器单元测试 116 个用例 / 0 失败**（run `51766703958`，`** TEST SUCCEEDED **`），模拟器 Debug 构建 `** BUILD SUCCEEDED **`；含两张真实截图（美团外卖、学校食堂）的 Vision OCR 全链路测试、商户提取/自动入账/自然周期/单击下钻 16 个 2.2 用例，以及咔皮真实账单 1112 条全量导入等既有回归。
+- ✅ 云端在 iPhone 17 Pro Max 模拟器上完成启动与截图（run `51766703958`）：`ui_dark.png` 408K、`ui_light.png` 567K；另新增 `ui_home.png`（3.6M）为退出 App 后的主屏截图，**实拍到新 App 图标在系统圆角遮罩下的安装效果**，并核对已安装包内 `AppIcon60x60@2x.png`、`Assets.car` 与 `Info.plist` 的 `CFBundleIconName=AppIcon`。
+- ✅ 云端 Release `iphoneos` 编译通过（run `51766703610`，提交 `ec8c594510`），产出未签名 `build/EnergyLedger-unsigned.ipa`（2.85 MB / 2,984,626 字节）：21 个条目、主二进制 6,687,200 字节、含 `Metadata.appintents` 7 项、仅 `zh-Hans.lproj`、`AppIcon60x60@2x.png`（120×120）与 `AppIcon76x76@2x~ipad.png`（152×152）、`Assets.car` 1,444,840 字节；Info.plist 含麦克风/语音识别/相机权限说明与 `CFBundleIcons`。
+- ⏳ **真机背板双击端到端测试尚未执行**，需在真实 iPhone 上完成（见 `Docs/测试报告.md` 的待执行清单）；未签名 IPA 无法安装到未越狱真机，真机安装需用自己的 Development Team 重新签名或用 `build-ipa.yml` 配置证书；真实截图 OCR 在模拟器 Vision 引擎上实测通过，真机 Vision 表现与相机/语音/背板链路仍待真机复核。
 - ⚠️ 未签名 `.shortcut` 无法在 iOS 15+ 导入，故不提供伪造的快捷指令文件；提供精确搭建步骤与动作清单。
 
 ## 核心设计约束

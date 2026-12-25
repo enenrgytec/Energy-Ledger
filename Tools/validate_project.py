@@ -947,7 +947,7 @@ def run_checks(root):
           and all(token in formatters_src for token in ["enum LedgerFormatters", "monthDayWeekday", "isoDay", "static func dayID("])
           and "private static let amountFormatter: NumberFormatter" in money_src
           and all(token in perf_src for token in [
-              "OSSignposter", "enum Interval: StaticString", "transactionInitial", "transactionRefresh",
+              "OSSignposter", "enum Interval {", "transactionInitial", "transactionRefresh",
               "transactionPage", "cacheReload", "campusOCR", "campusIngest"])
           and "LedgerPerformance.begin(.cacheReload)" in cache_src,
           "Predicate fetchRange/fetchPage + LedgerDataCache + shared formatters + OSSignposter")

@@ -6,21 +6,32 @@ import os
 enum LedgerPerformance {
     static let signposter = OSSignposter(subsystem: "com.energyledger.app", category: "Performance")
 
-    enum Interval: StaticString {
-        case transactionInitial = "TransactionsInitialLoad"
-        case transactionRefresh = "TransactionsRefresh"
-        case transactionPage = "TransactionsLoadHistoryPage"
-        case cacheReload = "LedgerCacheReload"
-        case campusOCR = "CampusCardOCR"
-        case campusIngest = "CampusCardIngest"
+    enum Interval {
+        case transactionInitial
+        case transactionRefresh
+        case transactionPage
+        case cacheReload
+        case campusOCR
+        case campusIngest
+
+        var name: StaticString {
+            switch self {
+            case .transactionInitial: return "TransactionsInitialLoad"
+            case .transactionRefresh: return "TransactionsRefresh"
+            case .transactionPage: return "TransactionsLoadHistoryPage"
+            case .cacheReload: return "LedgerCacheReload"
+            case .campusOCR: return "CampusCardOCR"
+            case .campusIngest: return "CampusCardIngest"
+            }
+        }
     }
 
     static func begin(_ interval: Interval) -> OSSignpostIntervalState {
-        signposter.beginInterval(interval.rawValue)
+        signposter.beginInterval(interval.name)
     }
 
     static func end(_ interval: Interval, _ state: OSSignpostIntervalState) {
-        signposter.endInterval(interval.rawValue, state)
+        signposter.endInterval(interval.name, state)
     }
 
     static func event(_ message: String) {

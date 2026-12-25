@@ -12,6 +12,25 @@ jobs:
       - name: Select Xcode 26.3
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
 
+      - name: Wait for iOS 26 simulator runtime to become visible
+        timeout-minutes: 8
+        run: |
+          set -uo pipefail
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if xcrun simctl list devices available 2>/dev/null | grep -q "iPhone 17 Pro Max"; then
+              echo "INFO iPhone 17 Pro Max simulator visible on attempt $i"
+              exit 0
+            fi
+            echo "INFO attempt $i: simulator list not ready, retrying in 10s"
+            xcrun simctl list runtimes 2>&1 | head -12 || true
+            # 触发 CoreSimulator 服务启动：新 runner 首次调用偶发返回空设备列表
+            xcrun simctl list devices 2>&1 | head -5 || true
+            sleep 10
+          done
+          echo "WARN iOS 26 simulator runtime still missing on this runner"
+          xcrun simctl list runtimes || true
+          exit 1
+
       - name: Run unit tests on iOS 26 Simulator
         run: |
           xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \

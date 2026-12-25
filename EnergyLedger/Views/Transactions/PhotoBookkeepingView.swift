@@ -143,29 +143,28 @@ struct PhotoBookkeepingView: View {
             Text("识别类型")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppTheme.primaryText)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(PhotoRecognitionTarget.allCases) { option in
-                        Button {
-                            target = option
-                        } label: {
-                            Text(option.title)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(target == option ? Color.white : AppTheme.energyBlue)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(
-                                    target == option ? AppTheme.energyBlue : AppTheme.energyBlueSoft,
-                                    in: Capsule()
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(option.title)
-                        .accessibilityAddTraits(target == option ? AccessibilityTraits.isSelected : [])
+            // 自适应换行：五种识别类型必须在卡片内全部可见，不再用横向滚动把最后一个入口藏在屏幕外。
+            FlowChipsLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(PhotoRecognitionTarget.allCases) { option in
+                    Button {
+                        target = option
+                    } label: {
+                        Text(option.title)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(target == option ? Color.white : AppTheme.energyBlue)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                target == option ? AppTheme.energyBlue : AppTheme.energyBlueSoft,
+                                in: Capsule()
+                            )
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(option.title)
+                    .accessibilityAddTraits(target == option ? AccessibilityTraits.isSelected : [])
                 }
-                .padding(.vertical, 1)
             }
+            .padding(.vertical, 1)
             Text(targetHint)
                 .font(.caption2)
                 .foregroundStyle(AppTheme.secondaryText)
@@ -335,6 +334,49 @@ struct CameraImagePicker: UIViewControllerRepresentable {
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
             picker.dismiss(animated: true)
+        }
+    }
+}
+
+/// 自适应换行的胶囊布局：宽度不够时把后续入口换到下一行，保证全部识别类型都在卡片内可见。
+private struct FlowChipsLayout: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            usedWidth = max(usedWidth, x - spacing)
+        }
+        return CGSize(width: min(maxWidth, usedWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
         }
     }
 }

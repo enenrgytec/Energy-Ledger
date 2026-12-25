@@ -141,9 +141,13 @@ final class BookkeepingV27UITests: XCTestCase {
         albumButton.tap()
         require(app.navigationBars["相册导入"].firstMatch.waitForExistence(timeout: 10), "未打开相册导入页面", app: app)
 
-        // 四种内容类型 + 自动识别
+        // 四种内容类型 + 自动识别：必须全部在屏幕内可点击，不能被横向滚动藏在屏幕外
         for title in ["自动识别", "校园卡流水识别", "普通支付截图", "外卖订单", "普通消费小票"] {
-            require(app.buttons[title].firstMatch.waitForExistence(timeout: 5), "识别类型入口缺少「\(title)」", app: app)
+            let chip = app.buttons[title].firstMatch
+            require(chip.waitForExistence(timeout: 5), "识别类型入口缺少「\(title)」", app: app)
+            require(chip.frame.minX >= app.frame.minX - 0.5 && chip.frame.maxX <= app.frame.maxX + 0.5,
+                    "识别类型入口「\(title)」超出屏幕边界，用户看不到（frame=\(chip.frame)，screen=\(app.frame)）", app: app)
+            require(chip.isHittable, "识别类型入口「\(title)」在屏幕内但不可点击", app: app)
         }
         require(app.buttons["从相册选择图片（最多 10 张）"].firstMatch.exists, "相册导入页缺少选择图片按钮", app: app)
 

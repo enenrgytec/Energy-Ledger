@@ -113,10 +113,28 @@ enum FinanceCalculationService {
         transactions.filter(isCounted)
     }
 
+    /// 计入预算的账单：独立于「计入收支」的 includeInBudget 开关（表格中「计入预算=否」的消费不计入预算进度）。
+    static func isBudgetCounted(_ transaction: Transaction) -> Bool {
+        transaction.isCountedForBudget
+    }
+
     /// 有效支出净额：支出 - 退款（不小于 0）。
     static func expenseNet(in range: ClosedRange<Date>, transactions: [Transaction]) -> Decimal {
         var total: Decimal = 0
         for tx in transactions where isCounted(tx) && range.contains(tx.transactionDate) {
+            switch tx.type {
+            case .expense: total += tx.amount
+            case .refund: total -= tx.amount
+            default: break
+            }
+        }
+        return max(0, total)
+    }
+
+    /// 预算口径支出净额：仅统计 includeInBudget != false 的账单。
+    static func budgetExpenseNet(in range: ClosedRange<Date>, transactions: [Transaction]) -> Decimal {
+        var total: Decimal = 0
+        for tx in transactions where isBudgetCounted(tx) && range.contains(tx.transactionDate) {
             switch tx.type {
             case .expense: total += tx.amount
             case .refund: total -= tx.amount
@@ -321,7 +339,7 @@ enum FinanceCalculationService {
         let hasBudget = totalBudget > 0
         let isDefault = explicit == nil && fallback > 0
 
-        let spent = expenseNet(in: range, transactions: transactions)
+        let spent = budgetExpenseNet(in: range, transactions: transactions)
         let totalDays = daysInMonth(year: year, month: month, calendar: calendar)
         let nowYear = calendar.component(.year, from: now)
         let nowMonth = calendar.component(.month, from: now)
@@ -357,13 +375,13 @@ enum FinanceCalculationService {
         let suggested = hasBudget ? roundCurrency(remainingPositive / Decimal(remainingDays)) : 0
         let todaySpent: Decimal
         if isCurrentMonth {
-            todaySpent = expenseNet(in: dayRange(for: now, calendar: calendar), transactions: transactions)
+            todaySpent = budgetExpenseNet(in: dayRange(for: now, calendar: calendar), transactions: transactions)
         } else {
             todaySpent = 0
         }
         let todayRemaining = hasBudget ? dailyBase - todaySpent : 0
         let projected = dayOfMonth > 0 ? roundCurrency(spent / Decimal(dayOfMonth) * Decimal(totalDays)) : spent
-        let countedInMonth = transactions.filter { isCounted($0) && range.contains($0.transactionDate) }.count
+        let countedInMonth = transactions.filter { isBudgetCounted($0) && range.contains($0.transactionDate) }.count
 
         return MonthlyBudgetSnapshot(
             id: "\(year)-\(month)",
@@ -408,7 +426,7 @@ enum FinanceCalculationService {
             .filter { $0.year == year && $0.month == month }
             .compactMap { budget -> CategoryBudgetSnapshot? in
                 guard let category = categoryMap[budget.categoryID] else { return nil }
-                let spent = categorySpent(categoryID: budget.categoryID, in: range, transactions: transactions)
+                let spent = categorySpent(categoryID: budget.categoryID, in: range, transactions: transactions, budgetOnly: true)
                 let usage = ratio(spent, over: budget.amount)
                 let health: BudgetHealth
                 if spent > budget.amount { health = .over }
@@ -432,11 +450,16 @@ enum FinanceCalculationService {
             .sorted { $0.usageRatio > $1.usageRatio }
     }
 
-    static func categorySpent(categoryID: UUID, in range: ClosedRange<Date>, transactions: [Transaction]) -> Decimal {
+    static func categorySpent(
+        categoryID: UUID,
+        in range: ClosedRange<Date>,
+        transactions: [Transaction],
+        budgetOnly: Bool = false
+    ) -> Decimal {
         var categoryByTx: [UUID: UUID] = [:]
         for tx in transactions where tx.categoryID != nil { categoryByTx[tx.id] = tx.categoryID }
         var total: Decimal = 0
-        for tx in transactions where isCounted(tx) && range.contains(tx.transactionDate) {
+        for tx in transactions where (budgetOnly ? isBudgetCounted(tx) : isCounted(tx)) && range.contains(tx.transactionDate) {
             if tx.type == .expense && tx.categoryID == categoryID {
                 total += tx.amount
             } else if tx.type == .refund {

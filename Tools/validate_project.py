@@ -278,7 +278,8 @@ def run_checks(root):
           "收款方/收款商户 must not be income evidence")
     check("2.0 unknown direction saved as needsReview, never income",
           "case needsReview(Transaction)" in tx_service
-          and "verificationStatus: canAutoPost ? .confirmed : .needsReview" in tx_service
+          and "verificationStatus: needsVerification ? .needsReview : .confirmed" in tx_service
+          and "(resolvedType == .expense || resolvedType == .income)" in tx_service
           and "case unknown" in direction,
           "needsReview lane")
     # 更严格：解析器遇到 unknown 必须阻断自动入账

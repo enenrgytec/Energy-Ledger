@@ -164,14 +164,25 @@ struct ExcelImportView: View {
 
     private func summaryCard(_ preview: ExcelImportPreview) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("导入预览").font(.headline).foregroundStyle(AppTheme.primaryText)
+            HStack {
+                Text("导入预览").font(.headline).foregroundStyle(AppTheme.primaryText)
+                Spacer()
+                Text("工作表：\(preview.sheetName)").font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+            Text("文件：\(preview.fileName)").font(.caption).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             HStack(spacing: 8) {
                 statBox("总记录", "\(preview.totalRows)", AppTheme.primaryText)
-                statBox("可导入", "\(preview.importableCount)", AppTheme.energyBlue)
+                statBox("支出", "\(preview.expenseCount)", AppTheme.expenseRed)
+                statBox("收入", "\(preview.incomeCount)", AppTheme.incomeGreen)
+                statBox("转账", "\(preview.transferCount)", AppTheme.energyBlue)
+            }
+            HStack(spacing: 8) {
                 statBox("重复", "\(preview.duplicateCount)", .orange)
                 statBox("异常", "\(preview.anomalyCount)", AppTheme.expenseRed)
+                statBox("识别商户", "\(preview.recognizedMerchantCount)", AppTheme.incomeGreen)
+                statBox("可新增", "\(preview.estimatedNewCount)", AppTheme.energyBlue)
             }
-            Text("预计新增 \(preview.estimatedNewCount) 笔账单；重复与异常行不会写入。")
+            Text("重复与异常行不会写入；原始分类与备注会完整保留。无法判断方向的记录会标记待核实并保留金额。")
                 .font(.caption).foregroundStyle(AppTheme.secondaryText)
         }
         .padding(14)
@@ -205,6 +216,13 @@ struct ExcelImportView: View {
                     }
                     Text("\(formatDate(row.transactionDate)) · \(row.categoryName) · 第 \(row.rowNumber) 行")
                         .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                    if let original = row.originalCategory, original != row.categoryName {
+                        Text("原始分类：\(original)").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                    }
+                    if !row.includeInIncomeExpense || !row.includeInBudget {
+                        Text("\(row.includeInIncomeExpense ? "" : "不计入收支 ")\(row.includeInBudget ? "" : "不计入预算")".trimmingCharacters(in: .whitespaces))
+                            .font(.caption2).foregroundStyle(.orange)
+                    }
                     if let error = row.error {
                         Text("异常：\(error)").font(.caption2).foregroundStyle(AppTheme.expenseRed)
                     } else if row.duplicate {

@@ -104,10 +104,17 @@ enum TransactionService {
         let effectiveDate = parsed.transactionDate ?? now
 
         let autoEnabled = UserDefaults.standard.object(forKey: AppConfiguration.DefaultsKey.autoBookEnabled) as? Bool ?? true
+        // 2.1：只要识别到有效金额且方向明确（支出/收入），即使商户或分类不确定也直接自动入账；
+        // 多候选金额、方向不明、退款、失败/待付款页面才进入待核实，不弹确认弹窗。
+        let amountAmbiguous = parsed.blockingReasons.contains { $0.contains("多个候选金额") }
         let canAutoPost = autoEnabled
-            && parsed.autoPostable
             && effectiveAmount != nil
-            && resolvedType != .unknown
+            && !amountAmbiguous
+            && (resolvedType == .expense || resolvedType == .income)
+            && parsed.status == .posted
+            && parsed.pageType != .failure
+        let confidenceNeedsReview = canAutoPost
+            && (resolvedMerchant == "未知商户" || classification.source == "默认" || classification.score < 0.5)
 
         var finalStatus: TransactionStatus
         switch parsed.status {
@@ -143,8 +150,9 @@ enum TransactionService {
 
         let reasons = parsed.blockingReasons + parsed.warningReasons
         let reviewReason: String? = canAutoPost
-            ? nil
+            ? (confidenceNeedsReview ? "已自动入账，商户或分类待核实" : nil)
             : (reasons.isEmpty ? (autoEnabled ? "识别结果需人工确认" : "自动记账已关闭，已保存待核实") : reasons.joined(separator: "；"))
+        let needsVerification = canAutoPost ? confidenceNeedsReview : true
 
         let tx = Transaction(
             amount: effectiveAmount ?? 0,
@@ -158,12 +166,12 @@ enum TransactionService {
             transactionIdentifier: parsed.transactionIdentifier,
             source: "OCR",
             status: finalStatus,
-            isVerified: canAutoPost,
+            isVerified: canAutoPost && !confidenceNeedsReview,
             hasAmount: effectiveAmount != nil,
             screenshotHash: screenshotHash,
             relatedTransactionID: relatedID,
             recognitionConfidence: parsed.overallConfidence,
-            verificationStatus: canAutoPost ? .confirmed : .needsReview,
+            verificationStatus: needsVerification ? .needsReview : .confirmed,
             ocrSummary: String(parsed.recognizedText.prefix(600)),
             reviewReason: reviewReason,
             productName: parsed.product

@@ -38,6 +38,102 @@ struct TransactionSection: Identifiable {
     let items: [Transaction]
 }
 
+/// 左滑删除后的可撤销快照：删除只移除 SwiftData 记录，撤销时按原始字段完整恢复（含原始分类/备注与计入标记）。
+struct DeletedTransactionSnapshot: Identifiable, Sendable {
+    let id: UUID
+    let amount: Decimal
+    let type: TransactionType
+    let merchant: String
+    let categoryID: UUID?
+    let paymentMethod: String?
+    let platform: String?
+    let transactionDate: Date
+    let createdAt: Date
+    let remark: String?
+    let transactionIdentifier: String?
+    let source: String
+    let status: TransactionStatus
+    let isVerified: Bool
+    let hasAmount: Bool
+    let screenshotHash: String?
+    let relatedTransactionID: UUID?
+    let recognitionConfidence: Double
+    let verificationStatus: VerificationStatus
+    let ocrSummary: String?
+    let reviewReason: String?
+    let productName: String?
+    let originalDescription: String?
+    let originalCategory: String?
+    let includeInIncomeExpense: Bool?
+    let includeInBudget: Bool?
+    let transferInAccount: String?
+    let transferOutAccount: String?
+
+    init(_ tx: Transaction) {
+        id = tx.id
+        amount = tx.amount
+        type = tx.type
+        merchant = tx.merchant
+        categoryID = tx.categoryID
+        paymentMethod = tx.paymentMethod
+        platform = tx.platform
+        transactionDate = tx.transactionDate
+        createdAt = tx.createdAt
+        remark = tx.remark
+        transactionIdentifier = tx.transactionIdentifier
+        source = tx.source
+        status = tx.status
+        isVerified = tx.isVerified
+        hasAmount = tx.hasAmount
+        screenshotHash = tx.screenshotHash
+        relatedTransactionID = tx.relatedTransactionID
+        recognitionConfidence = tx.recognitionConfidence
+        verificationStatus = tx.verificationStatus
+        ocrSummary = tx.ocrSummary
+        reviewReason = tx.reviewReason
+        productName = tx.productName
+        originalDescription = tx.originalDescription
+        originalCategory = tx.originalCategory
+        includeInIncomeExpense = tx.includeInIncomeExpense
+        includeInBudget = tx.includeInBudget
+        transferInAccount = tx.transferInAccount
+        transferOutAccount = tx.transferOutAccount
+    }
+
+    func makeTransaction() -> Transaction {
+        Transaction(
+            id: id,
+            amount: amount,
+            type: type,
+            merchant: merchant,
+            categoryID: categoryID,
+            paymentMethod: paymentMethod,
+            platform: platform,
+            transactionDate: transactionDate,
+            createdAt: createdAt,
+            remark: remark,
+            transactionIdentifier: transactionIdentifier,
+            source: source,
+            status: status,
+            isVerified: isVerified,
+            hasAmount: hasAmount,
+            screenshotHash: screenshotHash,
+            relatedTransactionID: relatedTransactionID,
+            recognitionConfidence: recognitionConfidence,
+            verificationStatus: verificationStatus,
+            ocrSummary: ocrSummary,
+            reviewReason: reviewReason,
+            productName: productName,
+            originalDescription: originalDescription,
+            originalCategory: originalCategory,
+            includeInIncomeExpense: includeInIncomeExpense,
+            includeInBudget: includeInBudget,
+            transferInAccount: transferInAccount,
+            transferOutAccount: transferOutAccount
+        )
+    }
+}
+
 @MainActor
 final class TransactionViewModel: ObservableObject {
     @Published var filter: TransactionFilter = .all
@@ -55,8 +151,11 @@ final class TransactionViewModel: ObservableObject {
     @Published var totalIncome: Decimal = 0
     @Published var categories: [Category] = []
     @Published var preferences: [CategoryPreference] = []
+    /// 最近一次左滑删除，用于「已删除，撤销」提示条
+    @Published var lastDeleted: DeletedTransactionSnapshot?
 
     private var context: ModelContext?
+    private var undoCancellation: Task<Void, Never>?
 
     func bind(_ context: ModelContext) {
         self.context = context
@@ -158,6 +257,36 @@ final class TransactionViewModel: ObservableObject {
         guard let context else { return }
         try? TransactionService.delete(transaction, context: context)
         refresh()
+    }
+
+    /// 左滑直接删除：立即从数据库移除并刷新页面/预算/统计，同时保留快照供「撤销」恢复。
+    func deleteWithUndo(_ transaction: Transaction) {
+        guard let context else { return }
+        let snapshot = DeletedTransactionSnapshot(transaction)
+        try? TransactionService.delete(transaction, context: context)
+        refresh()
+        lastDeleted = snapshot
+        undoCancellation?.cancel()
+        undoCancellation = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self?.lastDeleted = nil }
+        }
+    }
+
+    func undoDelete() {
+        guard let snapshot = lastDeleted, let context else { return }
+        undoCancellation?.cancel()
+        let restored = snapshot.makeTransaction()
+        context.insert(restored)
+        try? context.save()
+        lastDeleted = nil
+        refresh()
+    }
+
+    func dismissUndo() {
+        undoCancellation?.cancel()
+        lastDeleted = nil
     }
 
     func updateCategory(of transaction: Transaction, to categoryID: UUID, applyToFuture: Bool = true) {

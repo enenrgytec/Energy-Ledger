@@ -68,6 +68,8 @@ enum VerificationStatus: String, Codable, CaseIterable, Identifiable {
 
 enum TransactionSourceKind: String, Codable, CaseIterable {
     case screenshot
+    case photo
+    case voice
     case excel
     case manual
     case other
@@ -75,6 +77,19 @@ enum TransactionSourceKind: String, Codable, CaseIterable {
     var displayName: String {
         switch self {
         case .screenshot: return "截图识别"
+        case .photo: return "照片识别"
+        case .voice: return "语音记账"
+        case .excel: return "Excel 导入"
+        case .manual: return "手动记账"
+        case .other: return "其他"
+        }
+    }
+
+    var transactionSource: String {
+        switch self {
+        case .screenshot: return "OCR"
+        case .photo: return "照片记账"
+        case .voice: return "语音记账"
         case .excel: return "Excel 导入"
         case .manual: return "手动记账"
         case .other: return "其他"
@@ -83,8 +98,10 @@ enum TransactionSourceKind: String, Codable, CaseIterable {
 
     static func from(_ raw: String) -> TransactionSourceKind {
         let lower = raw.lowercased()
+        if lower.contains("voice") || lower.contains("语音") { return .voice }
+        if lower.contains("photo") || lower.contains("照片") || lower.contains("拍照") || lower.contains("相册") || lower.contains("图片") { return .photo }
         if lower.contains("ocr") || lower.contains("截图") || lower.contains("快捷") { return .screenshot }
-        if lower.contains("excel") || lower.contains("xlsx") || lower.contains("导入") { return .excel }
+        if lower.contains("excel") || lower.contains("xlsx") || lower.contains("导入") || lower.contains("表格") { return .excel }
         if lower.contains("manual") || lower.contains("手动") || lower.contains("人工") { return .manual }
         return .other
     }
@@ -122,6 +139,19 @@ final class Transaction {
     var reviewReason: String?
     var productName: String?
 
+    /// 2.1 扩展字段（全部可选，旧库轻量迁移默认视为计入收支/预算）
+    /// 原始备注全文（Excel 导入时保留，不因商户提取而丢失）
+    var originalDescription: String?
+    /// 原始分类文本（如咔皮「餐饮 / 奶茶」），映射后仍保留
+    var originalCategory: String?
+    /// 是否计入收支汇总；nil 视为 true
+    var includeInIncomeExpense: Bool?
+    /// 是否计入预算消费；nil 视为 true
+    var includeInBudget: Bool?
+    /// 内部转账的转入 / 转出账户
+    var transferInAccount: String?
+    var transferOutAccount: String?
+
     /// 0 = 已确认；1 = 待核实（需要用户关注）；2 = 已确认且已被用户修改
     var verificationStatus: VerificationStatus {
         get {
@@ -139,8 +169,20 @@ final class Transaction {
 
     var sourceKind: TransactionSourceKind { TransactionSourceKind.from(source) }
 
+    var countsInIncomeExpense: Bool { includeInIncomeExpense ?? true }
+    var countsInBudget: Bool { includeInBudget ?? true }
+
     var isCountedForFinance: Bool {
-        guard hasAmount, type != .unknown, type != .transfer else { return false }
+        guard hasAmount, type != .unknown, type != .transfer, countsInIncomeExpense else { return false }
+        switch status {
+        case .failed, .pending: return false
+        default: return true
+        }
+    }
+
+    /// 是否参与预算消费统计（独立于「计入收支」的 includeInBudget 开关）。
+    var isCountedForBudget: Bool {
+        guard hasAmount, type != .unknown, type != .transfer, countsInBudget else { return false }
         switch status {
         case .failed, .pending: return false
         default: return true
@@ -169,7 +211,13 @@ final class Transaction {
         verificationStatus: VerificationStatus? = nil,
         ocrSummary: String? = nil,
         reviewReason: String? = nil,
-        productName: String? = nil
+        productName: String? = nil,
+        originalDescription: String? = nil,
+        originalCategory: String? = nil,
+        includeInIncomeExpense: Bool? = nil,
+        includeInBudget: Bool? = nil,
+        transferInAccount: String? = nil,
+        transferOutAccount: String? = nil
     ) {
         self.id = id
         self.amount = amount
@@ -193,5 +241,11 @@ final class Transaction {
         self.ocrSummary = ocrSummary
         self.reviewReason = reviewReason
         self.productName = productName
+        self.originalDescription = originalDescription
+        self.originalCategory = originalCategory
+        self.includeInIncomeExpense = includeInIncomeExpense
+        self.includeInBudget = includeInBudget
+        self.transferInAccount = transferInAccount
+        self.transferOutAccount = transferOutAccount
     }
 }

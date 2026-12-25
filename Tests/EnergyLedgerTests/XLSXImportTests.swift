@@ -264,6 +264,170 @@ final class XLSXImportTests: XCTestCase {
         ))
     }
 
+    // MARK: - 2.1 咔皮记账真实账单
+
+    func testKapiRealBillPreviewRecognizesTypeMerchantAndCategory() throws {
+        let context = try makeContext()
+        let workbook = try XLSXWorkbookReader.read(data: try fixtureData("kapi_bill"), fileName: "kapi_bill.xlsx")
+        XCTAssertEqual(workbook.sheets.map(\.name), ["收支账单", "内部转账"])
+
+        let detected = ExcelImportService.headerRowAndMapping(rows: workbook.sheets[0].rows)
+        XCTAssertEqual(detected.rowOffset, 0)
+        XCTAssertEqual(detected.mapping[.transactionDate], 0)
+        XCTAssertEqual(detected.mapping[.time], 1)
+        XCTAssertEqual(detected.mapping[.type], 2)
+        XCTAssertEqual(detected.mapping[.amount], 3)
+        XCTAssertEqual(detected.mapping[.category], 4)
+        XCTAssertEqual(detected.mapping[.subCategory], 5)
+        XCTAssertEqual(detected.mapping[.includeIncomeExpense], 8)
+        XCTAssertEqual(detected.mapping[.includeBudget], 9)
+        XCTAssertEqual(detected.mapping[.remark], 11)
+
+        let preview = try XCTUnwrap(ExcelImportService.buildPreview(
+            workbook: workbook, sheetIndex: 0, existing: [],
+            categories: CategoryRepository.fetchAll(in: context), calendar: calendar
+        ))
+        XCTAssertEqual(preview.sheetName, "收支账单")
+        XCTAssertEqual(preview.totalRows, 1112)
+        XCTAssertEqual(preview.expenseCount, 926, "类型=支出必须全部识别为支出")
+        XCTAssertEqual(preview.incomeCount, 186, "类型=收入必须识别为收入，不得被统一转成支出")
+        XCTAssertEqual(preview.transferCount, 0)
+        XCTAssertEqual(preview.duplicateCount, 0)
+        XCTAssertEqual(preview.anomalyCount, 0)
+        XCTAssertEqual(preview.recognizedMerchantCount, 1111, "仅备注为空且无其他信息的 1 行允许为未知商户")
+        XCTAssertEqual(preview.estimatedNewCount, 1112)
+        XCTAssertTrue(preview.rows.allSatisfy { $0.includeInIncomeExpense && $0.includeInBudget })
+        XCTAssertTrue(preview.rows.allSatisfy { $0.merchant != "未知商户" } || preview.rows.filter { $0.merchant == "未知商户" }.count == 1)
+
+        // 日期 + 时间合并
+        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: preview.rows[0].transactionDate)
+        XCTAssertEqual(comps.year, 2026)
+        XCTAssertEqual(comps.month, 12)
+        XCTAssertEqual(comps.day, 24)
+        XCTAssertEqual(comps.hour, 18)
+        XCTAssertEqual(comps.minute, 1)
+        XCTAssertEqual(comps.second, 14)
+
+        // 商户提取示例
+        func row(_ remark: String) -> ExcelPreviewRow? {
+            preview.rows.first { $0.originalDescription == remark }
+        }
+        XCTAssertEqual(row("朴大叔拌饭消费")?.merchant, "朴大叔拌饭")
+        XCTAssertEqual(row("酸辣粉(汤)购买")?.merchant, "酸辣粉(汤)")
+        XCTAssertEqual(row("哈啰骑行卡券购买")?.merchant, "哈啰")
+        XCTAssertEqual(row("沪上阿姨团购消费")?.merchant, "沪上阿姨")
+        XCTAssertEqual(row("美团外卖消费")?.merchant, "美团外卖")
+        XCTAssertEqual(row("收到转账")?.merchant, "转账")
+        XCTAssertEqual(row("余额结算")?.merchant, "余额结算")
+
+        // 分类映射与原始分类保留
+        let lunch = try XCTUnwrap(row("朴大叔拌饭消费"))
+        XCTAssertEqual(lunch.type, .expense)
+        XCTAssertEqual(lunch.categoryName, "餐饮美食", "餐饮 → 餐饮美食")
+        XCTAssertEqual(lunch.originalCategory, "餐饮")
+
+        let transferIn = try XCTUnwrap(row("收到转账"))
+        XCTAssertEqual(transferIn.type, .income)
+        XCTAssertEqual(transferIn.categoryName, "资金往来")
+        XCTAssertEqual(transferIn.originalCategory, "资金往来/人情往来")
+
+        let settlement = try XCTUnwrap(row("余额结算"))
+        XCTAssertEqual(settlement.type, .income)
+        XCTAssertEqual(settlement.categoryName, "经营收入")
+        XCTAssertEqual(settlement.originalCategory, "经营收入/个体经营")
+
+        // 内部转账工作表（样本为空，但表头与独立解析需可用）
+        let transferPreview = try XCTUnwrap(ExcelImportService.buildPreview(
+            workbook: workbook, sheetIndex: 1, existing: [],
+            categories: CategoryRepository.fetchAll(in: context), calendar: calendar
+        ))
+        XCTAssertEqual(transferPreview.sheetName, "内部转账")
+        XCTAssertEqual(transferPreview.totalRows, 0)
+        XCTAssertEqual(transferPreview.mapping[.transferInAccount], 4)
+        XCTAssertEqual(transferPreview.mapping[.transferOutAccount], 5)
+        XCTAssertEqual(transferPreview.mapping[.remark], 6)
+    }
+
+    func testKapiRealBillImportPreservesAllRowsAndAmounts() throws {
+        let context = try makeContext()
+        let result = try ExcelImportService.importXLSX(
+            data: try fixtureData("kapi_bill"), fileName: "kapi_bill.xlsx",
+            calendar: calendar, context: context
+        )
+        XCTAssertEqual(result.record.totalRows, 1112)
+        XCTAssertEqual(result.record.successRows, 1112)
+        XCTAssertEqual(result.record.duplicateRows, 0)
+        XCTAssertEqual(result.record.failedRows, 0)
+
+        let saved = TransactionRepository.fetchAll(in: context)
+        XCTAssertEqual(saved.count, 1112)
+        XCTAssertEqual(saved.filter { $0.type == .expense }.count, 926)
+        XCTAssertEqual(saved.filter { $0.type == .income }.count, 186)
+        XCTAssertTrue(saved.allSatisfy { $0.sourceKind == .excel })
+        XCTAssertTrue(saved.allSatisfy { $0.originalDescription != nil || $0.remark == nil })
+
+        let expenseTotal = saved.filter { $0.type == .expense }.reduce(Decimal(0)) { $0 + $1.amount }
+        let incomeTotal = saved.filter { $0.type == .income }.reduce(Decimal(0)) { $0 + $1.amount }
+        XCTAssertEqual(NSDecimalNumber(decimal: expenseTotal).doubleValue, 25793.37, accuracy: 0.01)
+        XCTAssertEqual(NSDecimalNumber(decimal: incomeTotal).doubleValue, 18930.41, accuracy: 0.01)
+
+        let income = try XCTUnwrap(saved.first { $0.originalDescription == "收到转账" })
+        XCTAssertEqual(income.type, .income)
+        XCTAssertEqual(income.originalCategory, "资金往来/人情往来")
+        XCTAssertEqual(income.merchant, "转账")
+        XCTAssertEqual(income.remark, "收到转账")
+
+        let expense = try XCTUnwrap(saved.first { $0.originalDescription == "朴大叔拌饭消费" })
+        XCTAssertEqual(expense.type, .expense)
+        XCTAssertEqual(expense.originalCategory, "餐饮")
+        XCTAssertEqual(expense.merchant, "朴大叔拌饭")
+        XCTAssertEqual(expense.remark, "朴大叔拌饭消费")
+
+        let categories = CategoryRepository.fetchAll(in: context)
+        let expenseCategory = categories.first { $0.id == expense.categoryID }
+        XCTAssertEqual(expenseCategory?.name, "餐饮美食")
+        let incomeCategory = categories.first { $0.id == income.categoryID }
+        XCTAssertEqual(incomeCategory?.name, "资金往来")
+
+        // 再次导入全部判重，不新增账单
+        let second = try ExcelImportService.importXLSX(
+            data: try fixtureData("kapi_bill"), fileName: "kapi_bill.xlsx",
+            calendar: calendar, context: context
+        )
+        XCTAssertEqual(second.record.successRows, 0)
+        XCTAssertEqual(second.record.duplicateRows, 1112)
+        XCTAssertEqual(TransactionRepository.fetchAll(in: context).count, 1112)
+    }
+
+    func testIncludeFlagsAndBooleanParsing() {
+        XCTAssertEqual(ExcelImportService.parseBoolFlag("是"), true)
+        XCTAssertEqual(ExcelImportService.parseBoolFlag("否"), false)
+        XCTAssertEqual(ExcelImportService.parseBoolFlag("TRUE"), true)
+        XCTAssertNil(ExcelImportService.parseBoolFlag(""))
+
+        let cats = CategoryRepository.defaultSeeds.map {
+            Category(name: $0.name, icon: $0.icon, color: $0.color, type: $0.type, keywords: $0.keywords)
+        }
+        let excluded = Transaction(amount: Decimal(string: "50")!, type: .expense, merchant: "测试商户",
+                                   categoryID: cats.first { $0.name == "其他支出" }?.id,
+                                   transactionDate: TestFixtures.captureDate,
+                                   includeInIncomeExpense: false, includeInBudget: true)
+        let budgetExcluded = Transaction(amount: Decimal(string: "30")!, type: .expense, merchant: "测试商户",
+                                         categoryID: cats.first { $0.name == "其他支出" }?.id,
+                                         transactionDate: TestFixtures.captureDate,
+                                         includeInIncomeExpense: true, includeInBudget: false)
+        let normal = Transaction(amount: Decimal(string: "20")!, type: .expense, merchant: "测试商户",
+                                 categoryID: cats.first { $0.name == "其他支出" }?.id,
+                                 transactionDate: TestFixtures.captureDate)
+        XCTAssertFalse(FinanceCalculationService.isCounted(excluded))
+        XCTAssertTrue(FinanceCalculationService.isBudgetCounted(excluded), "计入预算与计入收支是独立开关")
+        XCTAssertTrue(FinanceCalculationService.isCounted(budgetExcluded))
+        XCTAssertFalse(FinanceCalculationService.isBudgetCounted(budgetExcluded))
+        let range = TestFixtures.captureDate.addingTimeInterval(-3600)...TestFixtures.captureDate.addingTimeInterval(3600)
+        XCTAssertEqual(FinanceCalculationService.expenseNet(in: range, transactions: [excluded, budgetExcluded, normal]), Decimal(string: "50"))
+        XCTAssertEqual(FinanceCalculationService.budgetExpenseNet(in: range, transactions: [excluded, budgetExcluded, normal]), Decimal(string: "70"))
+    }
+
     // MARK: - 字段解析
 
     func testParseMoneyFormats() {

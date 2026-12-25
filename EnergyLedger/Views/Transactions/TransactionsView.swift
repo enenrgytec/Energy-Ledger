@@ -9,7 +9,8 @@ struct TransactionsView: View {
     @State private var showAdd = false
     @State private var showImport = false
     @State private var showFilters = false
-    @State private var pendingDelete: Transaction?
+    @State private var showVoice = false
+    @State private var photoMode: PhotoBookkeepingMode?
 
     private let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -61,23 +62,51 @@ struct TransactionsView: View {
             .sheet(isPresented: $showImport, onDismiss: { vm.refresh() }) {
                 NavigationStack { ExcelImportView() }
             }
+            .sheet(isPresented: $showVoice, onDismiss: { vm.refresh() }) {
+                VoiceBookkeepingView { vm.refresh() }
+            }
+            .sheet(item: $photoMode, onDismiss: { vm.refresh() }) { mode in
+                PhotoBookkeepingView(mode: mode) { vm.refresh() }
+            }
             .sheet(isPresented: $showFilters, onDismiss: { vm.refresh() }) {
                 TransactionFilterSheet(vm: vm, categories: vm.categories)
             }
-            .confirmationDialog(
-                "确定删除这笔账单吗？",
-                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                titleVisibility: .visible
-            ) {
-                Button("删除", role: .destructive) {
-                    if let tx = pendingDelete { vm.delete(tx) }
-                    pendingDelete = nil
+            .overlay(alignment: .bottom) {
+                if let deleted = vm.lastDeleted {
+                    undoBar(deleted)
+                        .padding(.horizontal, AppTheme.pagePadding)
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                Button("取消", role: .cancel) { pendingDelete = nil }
-            } message: {
-                Text("删除后首页金额、统计与预算会立即重新计算，此操作不可撤销。")
             }
+            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: vm.lastDeleted?.id)
         }
+    }
+
+    private func undoBar(_ deleted: DeletedTransactionSnapshot) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "trash")
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.expenseRed)
+            Text("已删除 \(deleted.merchant) \(MoneyFormatter.string(deleted.amount))")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(AppTheme.primaryText)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button("撤销") { vm.undoDelete() }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppTheme.energyBlue)
+            Button {
+                vm.dismissUndo()
+            } label: {
+                Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(AppTheme.secondaryText)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .glassSurface(cornerRadius: 16)
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
     }
 
     private var activeFilterCount: Int {
@@ -91,28 +120,64 @@ struct TransactionsView: View {
     }
 
     private var actionBar: some View {
-        HStack(spacing: 10) {
-            Button {
-                showAdd = true
-            } label: {
-                Label("记一笔", systemImage: "square.and.pencil")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(AppTheme.energyBlue)
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    showAdd = true
+                } label: {
+                    Label("记一笔", systemImage: "square.and.pencil")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AppTheme.energyBlue)
 
-            Button {
-                showImport = true
-            } label: {
-                Label("导入账单", systemImage: "square.and.arrow.down")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
+                Button {
+                    showVoice = true
+                } label: {
+                    Label("语音记账", systemImage: "mic.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.energyBlue)
             }
-            .buttonStyle(.bordered)
-            .tint(AppTheme.energyBlue)
+            HStack(spacing: 8) {
+                Button {
+                    photoMode = .camera
+                } label: {
+                    Label("拍照记账", systemImage: "camera.fill")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.energyBlue)
+
+                Button {
+                    photoMode = .album
+                } label: {
+                    Label("相册导入", systemImage: "photo.on.rectangle")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.energyBlue)
+
+                Button {
+                    showImport = true
+                } label: {
+                    Label("导入 Excel", systemImage: "square.and.arrow.down")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.energyBlue)
+            }
         }
         .padding(.horizontal, AppTheme.pagePadding)
         .padding(.top, 2)
@@ -190,8 +255,8 @@ struct TransactionsView: View {
                         row(tx)
                             .contentShape(Rectangle())
                             .onTapGesture { selected = tx }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) { pendingDelete = tx } label: {
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) { vm.deleteWithUndo(tx) } label: {
                                     Label("删除", systemImage: "trash")
                                 }
                                 Button { editing = tx } label: {
@@ -295,6 +360,8 @@ struct TransactionFilterSheet: View {
                     Picker("来源", selection: $vm.sourceFilter) {
                         Text("全部来源").tag(nil as TransactionSourceKind?)
                         Text("截图识别").tag(Optional(TransactionSourceKind.screenshot))
+                        Text("照片识别").tag(Optional(TransactionSourceKind.photo))
+                        Text("语音记账").tag(Optional(TransactionSourceKind.voice))
                         Text("Excel 导入").tag(Optional(TransactionSourceKind.excel))
                         Text("手动记账").tag(Optional(TransactionSourceKind.manual))
                     }

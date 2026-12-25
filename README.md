@@ -10,9 +10,9 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 |---|---|---|
 | Xcode 工程 | `EnergyLedger.xcodeproj` | 含 App + Unit Test 两个 Target、共享 Scheme |
 | 应用源码 | `EnergyLedger/` | SwiftUI + SwiftData + Vision + App Intents + CryptoKit |
-| 单元测试 | `Tests/EnergyLedgerTests/` | 解析 / 分类 / 去重 / 置信度 / 退款 / 统计 / OCR 集成 / 方向识别与商户规则 / 统一财务口径与预算 / 手动记账与规则学习 / XLSX 导入（共 88 个用例） |
+| 单元测试 | `Tests/EnergyLedgerTests/` | 解析 / 分类 / 去重 / 置信度 / 退款 / 统计 / OCR 集成 / 方向识别与商户规则 / 统一财务口径与预算 / 手动记账与规则学习 / XLSX 导入 / 咔皮真实账单 / 语音记账 / 照片统一入账 / 左滑删除撤销（共 99 个用例） |
 | 快捷指令方案 | `Shortcuts/ShortcutConfiguration.json` | 动作序列与背板绑定参考 |
-| 测试夹具 | `Tests/Fixtures/` | 真实 Vision OCR 可读合成英文图 + XLSX 夹具（`xlsx/wechat_bill.xlsx`、`bank_simple.xlsx`、`formula_cache.xlsx`） |
+| 测试夹具 | `Tests/Fixtures/` | 真实 Vision OCR 可读合成英文图 + XLSX 夹具（`xlsx/wechat_bill.xlsx`、`bank_simple.xlsx`、`formula_cache.xlsx`、`kapi_bill.xlsx` 咔皮记账真实结构 1112 条） |
 | 工程脚本 | `Tools/` | 生成 pbxproj、资源、OCR/XLSX 夹具，静态验收（43 项）与反面自检（15 项），`build_ipa.sh` macOS 一键打包，`github_ipa_pipeline.py` / `github_run.py` 云端构建与结果拉取 |
 | 文档 | `Docs/` | 安装配置、背板教程、IPA 打包说明、架构整改报告、测试报告、iOS 系统限制说明 |
 | CI 工作流 | `.github/workflows/` | `ui-verify.yml`（iOS 26 模拟器单测 + 明暗截图）、`build-unsigned-ipa.yml`（Release 真机 SDK 未签名 IPA）、`build-ipa.yml`（签名打包） |
@@ -30,12 +30,24 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - **统计升级**：日/周/月/年/自定义区间，总收支、净结余、分类占比、趋势、对比、最大单笔、高频分类/商户、平均每日、每日消费日历，点击图表可查看真实账单。
 - **首页仪表盘**：本月支出/收入/结余、预算卡片与状态、近 7 日趋势、最近 5 笔、待核实入口；底部保留首页/账单/统计/预算四个原生 Tab，设置作为独立入口。
 
+## 2.1 升级要点
+
+- **咔皮记账 XLSX 彻底修复**：`ExcelMerchantParser` 优先独立商户列，否则从「备注」提取（转账/收款/红包/银行提醒/扫码位置模式 → 品牌别名 → 去业务后缀 → 原始备注兜底），仅备注/商品/商户/平台全空才记「未知商户」；「类型」列直接决定方向（支出 926 / 收入 186 / 退款 / 转账），不再用金额正负号替代，也不再把收入统一成支出。
+- **日期+时间合并与分类/计入字段**：分别映射「日期」「时间」并合并为完整交易时间；映射一级/二级分类（餐饮→餐饮美食、交通→交通出行、购物→购物消费、休闲娱乐→娱乐休闲、资金往来、经营收入等），原始分类写入 `originalCategory` 不丢失；`计入收支`/`计入预算` 写入 `includeInIncomeExpense` / `includeInBudget`，统一财务口径按两个开关分别过滤；「内部转账」工作表独立解析转入/转出账户为 Transfer。
+- **预览与去重**：预览展示文件名/工作表/总记录/支出/收入/转账/重复/异常/成功识别商户数；有订单号优先订单号去重，否则「日期+时间+金额+方向+商户+平台」精确组合（同一秒窗口），不再仅凭金额相同误判；二次导入全部判重，首次导入 1112 条全部写入。
+- **金额有效直接自动入账**：截图/照片/语音只要识别到有效金额即保存，即使商户或分类不确定也不阻止、不弹确认；分类不确定落「其他支出」、保留原商户并标记待核实；方向不明保存为 unknown/待核实且不计入收支（绝不默认收入）；金额无法识别不伪造账单。
+- **账单左滑直接删除 + 撤销**：原生 `.swipeActions(edge: .trailing, allowsFullSwipe: true)` 完整左滑即删、无确认弹窗，首页/统计/预算立即刷新；底部「已删除，撤销」6 秒内可完整恢复原记录（含原始分类/备注与计入标记）。
+- **语音记账**：Speech Framework（zh-CN）+ AVAudioEngine 原生识别，`VoiceTransactionParser` 支持中文数字（二十八块五=28.5、一百二十元=120、三千五百元=3500）、元/块/角/分、自然语言日期、收入/支出/转账/退款、多笔拆分、商户/分类语义；金额识别成功直接入账，权限拒绝/设备不支持明确提示不崩溃。
+- **拍照 / 相册自动识别**：`PhotosPicker` 多选（最多 10 张，逐张处理并显示进度）+ 系统相机拍照，`ImageTransactionRecognitionService` 走 Vision OCR → 统一解析 → 自动入账；重复图片按「图片哈希 + 金额 + 方向 + 商户」组合判重（同图不同交易不误杀）。
+- **统一来源架构**：语音、照片/相册、截图、Excel 统一输出 `TransactionDraft` 或统一入账服务 `TransactionIngestionService`（分类归一化 → 去重 → 同一 SwiftData 数据库 → 预算提醒）；来源标记 screenshot / photo / voice / excel / manual，账单筛选新增照片/语音来源。
+- **数据模型扩展**：`Transaction` 新增可选字段 `originalDescription`、`originalCategory`、`includeInIncomeExpense`、`includeInBudget`、`transferInAccount`、`transferOutAccount`，旧库轻量迁移默认计入收支/预算；新增默认分类「资金往来（支出/收入）」「经营收入」。
+
 ## 编译与运行
 
 1. 在 **macOS + Xcode 15.0+**（推荐 Xcode 16+ / iOS 26 SDK 以获得 Liquid Glass）打开 `EnergyLedger.xcodeproj`。
 2. 选择 Target `EnergyLedger` → Signing & Capabilities → 选择你的 Development Team；**无需启用 App Groups**（`EnergyLedger.entitlements` 为空，支持免费 Apple ID 签名）。
 3. 连接真实 iPhone（iOS 17.0+），选择设备后 `⌘R` 运行；如需分发，选择 `Any iOS Device` 后 Archive。
-4. 首次启动会自动写入 19 个默认分类。
+4. 首次启动会自动写入默认分类（2.1 起含「资金往来」支出/收入与「经营收入」共 22 项）。
 5. 按 `Docs/快捷指令与背板双击配置教程.md` 创建快捷指令并绑定「轻点背面 → 轻点两下」。
 
 ### 命令行打包 IPA（仅 macOS）
@@ -51,9 +63,9 @@ TEAM_ID=你的10位TeamID bash Tools/build_ipa.sh
 本次开发在 **Windows 沙箱** 完成，本机没有 Xcode / Swift 编译器 / iPhone 真机，因此编译与测试均在 **GitHub Actions `macos-15` + Xcode 26.3** 上执行：
 
 - ✅ 工程与全部 Swift 源码已交付；本地静态验收 `43/43 PASS`，反面开关 `15/15` 可证伪（`python Tools/validate_project.py`、`python Tools/validate_project.py --self-test`）。
-- ✅ 云端 **iOS 26 模拟器单元测试 88 个用例 / 0 失败**（run `51636695191`，`** TEST SUCCEEDED **`），模拟器 Debug 构建 `** BUILD SUCCEEDED **`。
-- ✅ 云端在 iPhone 17 Pro Max 模拟器上完成启动与明/暗双外观截图（`build/ui_screenshots/ui_dark.png`、`ui_light.png`），全部步骤 success。
-- ✅ 云端 Release `iphoneos` 编译通过（run `51637449805`），产出未签名 `build/EnergyLedger-unsigned.ipa`（1.23 MB）：二进制 5,298,472 字节、含 `Metadata.appintents` 7 项、21 个条目、可完整解压、仅 `zh-Hans.lproj`、二进制内无 App Groups 依赖。
+- ✅ 云端 **iOS 26 模拟器单元测试 99 个用例 / 0 失败**（run `51730997540`，`** TEST SUCCEEDED **`），模拟器 Debug 构建 `** BUILD SUCCEEDED **`；覆盖咔皮真实账单 1112/926/186 全量导入、语音/照片入账、左滑删除撤销。
+- ✅ 云端在 iPhone 17 Pro Max 模拟器上完成启动与明/暗双外观截图（`ui_dark.png` 409K、`ui_light.png` 567K），run `51730997540` 全部步骤 success。
+- ✅ 云端 Release `iphoneos` 编译通过（run `51730998572`），产出未签名 `build/EnergyLedger-unsigned.ipa`（1.37 MB / 1,436,477 字节）：21 个条目、二进制 5,991,888 字节、含 `Metadata.appintents` 7 项、仅 `zh-Hans.lproj`，Info.plist 已包含麦克风/语音识别/相机权限说明。
 - ⏳ **真机背板双击端到端测试尚未执行**，需在真实 iPhone 上完成（见 `Docs/测试报告.md` 的待执行清单）；未签名 IPA 无法安装到未越狱真机，真机安装需用自己的 Development Team 重新签名或用 `build-ipa.yml` 配置证书。
 - ⚠️ 未签名 `.shortcut` 无法在 iOS 15+ 导入，故不提供伪造的快捷指令文件；提供精确搭建步骤与动作清单。
 

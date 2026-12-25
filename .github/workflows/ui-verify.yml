@@ -174,10 +174,32 @@ jobs:
           mkdir -p "$APP_DATA/Documents"
           cp Tests/Fixtures/legacy_real_export.json "$APP_DATA/Documents/legacy_real_export.json"
           ls -la "$APP_DATA/Documents"
+          rm -rf "$RUNNER_TEMP/UI.xcresult"
           xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \
             -configuration Debug -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$UDID" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/UI.xcresult" \
             -only-testing:EnergyLedgerUITests \
             test 2>&1 | tee "$RUNNER_TEMP/ui_test.log"
           grep -q 'TEST SUCCEEDED' "$RUNNER_TEMP/ui_test.log"
+
+      - name: Export document picker UI test diagnostics
+        if: always()
+        run: |
+          mkdir -p ui-test-diagnostics
+          cp "$RUNNER_TEMP/ui_test.log" ui-test-diagnostics/ || true
+          if [ -d "$RUNNER_TEMP/UI.xcresult" ]; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/UI.xcresult" \
+              --output-path ui-test-diagnostics/attachments 2>&1 || true
+          fi
+          ls -laR ui-test-diagnostics | head -60
+
+      - name: Upload document picker UI test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-diagnostics
+          path: ui-test-diagnostics/
+          if-no-files-found: ignore

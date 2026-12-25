@@ -42,46 +42,100 @@ final class DocumentPickerImportUITests: XCTestCase {
         // 4) 在系统文件选择器中真实点击旧版 JSON 文件（此前会“可见但不灰却选不中”）
         let fileName = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
         XCTAssertTrue(fileName.waitForExistence(timeout: 25),
-                      "系统文档选择器未显示 legacy_real_export.json（详见测试附件截图与层级）")
-        let pickerScreenshot = XCTAttachment(screenshot: app.screenshot())
-        pickerScreenshot.name = "01-document-picker-with-legacy-json"
-        pickerScreenshot.lifetime = .keepAlways
-        add(pickerScreenshot)
+                      "系统文档选择器未显示 legacy_real_export.json")
+        attachScreenshot(app, name: "01-document-picker-with-legacy-json")
         if !fileName.isHittable { app.swipeUp() }
         fileName.tap()
 
-        // 5) 选中后进入恢复预览（不是立即覆盖数据库）
-        let previewTitle = app.staticTexts["恢复预览"].firstMatch
-        XCTAssertTrue(previewTitle.waitForExistence(timeout: 20), "选择文件后未进入恢复预览")
+        var previewShown = waitForPreviewOrAlert(app, timeout: 18)
+        if !previewShown && app.alerts.firstMatch.exists {
+            failForAlert(app, prefix: "选择文件后弹出导入错误提示")
+            return
+        }
+        if !previewShown && fileName.exists {
+            // 选择器仍停留：点击静态文本可能只高亮未触发行选中，改点所在单元格 / 文本中心再试一次
+            let cell = app.cells.containing(.staticText, identifier: fileName.label).firstMatch
+            if cell.exists {
+                cell.tap()
+            } else {
+                fileName.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            previewShown = waitForPreviewOrAlert(app, timeout: 15)
+            if !previewShown && app.alerts.firstMatch.exists {
+                failForAlert(app, prefix: "选择文件后弹出导入错误提示")
+                return
+            }
+        }
+        if !previewShown {
+            attachScreenshot(app, name: "02-after-tap-no-preview")
+            attachText(app.debugDescription, name: "02-after-tap-hierarchy")
+            let pickerStillVisible = fileName.exists
+            let alertTexts = app.alerts.staticTexts.allElementsBoundByIndex.map { $0.label }
+            XCTFail("选择文件后未进入恢复预览（选择器仍停留=\(pickerStillVisible)，弹窗=\(alertTexts)）")
+            return
+        }
+        attachScreenshot(app, name: "02-legacy-json-restore-preview")
+
+        // 5) 恢复预览统计：真实旧版 JSON 的 1116 笔账单、23 个分类
         let countLabel = app.staticTexts["1116 笔"].firstMatch
-        XCTAssertTrue(scrollTo(countLabel, in: app, maxSwipes: 6), "恢复预览未显示 1116 笔账单")
-        XCTAssertTrue(app.staticTexts["23 个"].firstMatch.exists, "恢复预览未显示 23 个分类")
-        let previewScreenshot = XCTAttachment(screenshot: app.screenshot())
-        previewScreenshot.name = "02-legacy-json-restore-preview"
-        previewScreenshot.lifetime = .keepAlways
-        add(previewScreenshot)
+        XCTAssertTrue(scrollTo(countLabel, in: app, maxSwipes: 8), "恢复预览未显示 1116 笔账单")
+        let categoryLabel = app.staticTexts["23 个"].firstMatch
+        XCTAssertTrue(scrollTo(categoryLabel, in: app, maxSwipes: 4), "恢复预览未显示 23 个分类")
+        attachScreenshot(app, name: "03-restore-preview-counts")
 
         // 6) 选择「完整覆盖恢复」并执行
         let replaceSegment = app.buttons["完整覆盖恢复"].firstMatch
-        XCTAssertTrue(scrollTo(replaceSegment, in: app, maxSwipes: 8), "找不到「完整覆盖恢复」选项")
+        XCTAssertTrue(scrollTo(replaceSegment, in: app, maxSwipes: 10), "找不到「完整覆盖恢复」选项")
         replaceSegment.tap()
 
         let startButton = app.buttons["开始恢复"].firstMatch
-        XCTAssertTrue(scrollTo(startButton, in: app, maxSwipes: 10), "找不到「开始恢复」按钮")
+        XCTAssertTrue(scrollTo(startButton, in: app, maxSwipes: 12), "找不到「开始恢复」按钮")
         startButton.tap()
 
         // 7) 恢复完成报告：全部验证通过
-        XCTAssertTrue(app.navigationBars["恢复完成"].firstMatch.waitForExistence(timeout: 45),
-                      "恢复未在预期时间内完成")
+        let doneBar = app.navigationBars["恢复完成"].firstMatch
+        XCTAssertTrue(doneBar.waitForExistence(timeout: 45), "恢复未在预期时间内完成")
         let passed = app.staticTexts["全部通过"].firstMatch
         XCTAssertTrue(passed.waitForExistence(timeout: 10), "恢复后校验未全部通过")
-        let reportScreenshot = XCTAttachment(screenshot: app.screenshot())
-        reportScreenshot.name = "03-legacy-json-restore-report"
-        reportScreenshot.lifetime = .keepAlways
-        add(reportScreenshot)
+        attachScreenshot(app, name: "04-legacy-json-restore-report")
     }
 
     // MARK: - 工具
+
+    private func waitForPreviewOrAlert(_ app: XCUIApplication, timeout: TimeInterval) -> Bool {
+        let bar = app.navigationBars["恢复预览"].firstMatch
+        let header = app.staticTexts["恢复预览（真实内容统计）"].firstMatch
+        let title = app.staticTexts["恢复预览"].firstMatch
+        let alert = app.alerts.firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if bar.exists || header.exists || title.exists { return true }
+            if alert.exists { return false }
+            usleep(250_000)
+        }
+        return false
+    }
+
+    private func failForAlert(_ app: XCUIApplication, prefix: String) {
+        let texts = app.alerts.staticTexts.allElementsBoundByIndex.map { $0.label }
+        attachScreenshot(app, name: "02-import-error-alert")
+        attachText(app.debugDescription, name: "02-import-error-hierarchy")
+        XCTFail("\(prefix)：\(texts)")
+    }
+
+    private func attachScreenshot(_ app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func attachText(_ text: String, name: String) {
+        let attachment = XCTAttachment(string: text)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 
     @discardableResult
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int) -> Bool {

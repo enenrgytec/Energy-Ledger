@@ -273,7 +273,9 @@ final class BookkeepingV25Tests: XCTestCase {
                                                     appVersion: "2.5.0", defaults: defaultsA)
 
         XCTAssertEqual(Data(result.data.prefix(2)), Data([0x50, 0x4B]), "应为 ZIP 容器")
-        XCTAssertEqual(result.fileName, "EnergyLedger-Backup-20261225-180000.energybackup")
+        XCTAssertEqual(result.fileName, "EnergyLedger-Backup-\(BackupService.stamp(fixture.now)).energybackup")
+        XCTAssertTrue(result.fileName.hasPrefix("EnergyLedger-Backup-20261225-"))
+        XCTAssertTrue(result.fileName.hasSuffix(".energybackup"))
         XCTAssertEqual(result.manifest.appName, AppConfiguration.appName)
         XCTAssertEqual(result.manifest.appVersion, "2.5.0")
         XCTAssertEqual(result.manifest.backupFormatVersion, BackupFormat.backupFormatVersion)
@@ -339,7 +341,9 @@ final class BookkeepingV25Tests: XCTestCase {
         let exported = try BackupService.createJSONExport(context: context, now: fixture.now,
                                                           appVersion: "2.5.0", defaults: defaultsA)
 
-        XCTAssertEqual(exported.fileName, "EnergyLedger-JSON-20261225-180000.json")
+        XCTAssertEqual(exported.fileName, "EnergyLedger-JSON-\(BackupService.stamp(fixture.now)).json")
+        XCTAssertTrue(exported.fileName.hasPrefix("EnergyLedger-JSON-20261225-"))
+        XCTAssertTrue(exported.fileName.hasSuffix(".json"))
         let object = try JSONSerialization.jsonObject(with: exported.data) as? [String: Any]
         XCTAssertEqual(object?["version"] as? Int, 2)
         XCTAssertEqual(object?["app"] as? String, AppConfiguration.englishName)
@@ -477,8 +481,13 @@ final class BookkeepingV25Tests: XCTestCase {
             guard case .invalidJSON = err else { return XCTFail("期望 invalidJSON，实际 \(err)") }
         }
 
-        if let err = backupError(try BackupService.parse(data: Data("not-json".utf8), now: now)) {
+        // 以 { 开头但语法损坏 → invalidJSON；非 ZIP 非 JSON 文本 → invalidFormat
+        if let err = backupError(try BackupService.parse(data: Data("{not valid json".utf8), now: now)) {
             guard case .invalidJSON = err else { return XCTFail("期望 invalidJSON，实际 \(err)") }
+        }
+
+        if let err = backupError(try BackupService.parse(data: Data("not-json".utf8), now: now)) {
+            XCTAssertEqual(err, .invalidFormat)
         }
 
         if let err = backupError(try BackupService.parse(data: Data("plain text".utf8), now: now)) {

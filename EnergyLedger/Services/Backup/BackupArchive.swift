@@ -228,8 +228,8 @@ enum BackupArchive {
               checksums.files[BackupFormat.dataFile] != nil else {
             throw BackupError.corruptArchive("checksums.json 缺少核心文件校验值")
         }
-        // 先校验内容哈希（含 manifest / data / 附件），任何篡改立即拒绝
-        for path in entries.keys.sorted() {
+        // 先校验内容哈希（含 manifest / data / 附件），任何篡改立即拒绝；checksums.json 自身不参与自校验
+        for path in entries.keys.sorted() where path != BackupFormat.checksumsFile {
             guard let expected = checksums.files[path] else {
                 throw BackupError.unexpectedFile(path)
             }

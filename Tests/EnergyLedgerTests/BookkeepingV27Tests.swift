@@ -240,7 +240,7 @@ final class BookkeepingV27Tests: XCTestCase {
             year: 2026, month: 12, transactions: stored, budgets: [], categoryBudgets: [],
             categories: categories, now: day(2026, 12, 25), calendar: cal
         )
-        XCTAssertEqual(budget?.spent, Decimal(string: "25.55"), "校园卡消费计入预算支出")
+        XCTAssertEqual(budget.spent, Decimal(string: "25.55"), "校园卡消费计入预算支出")
 
         // 重复导入同一截图：按「日期+时间+金额+商户+方向」全部跳过，不产生重复账单
         let again = try TransactionIngestionService.ingest(

@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Energy Ledger App 图标生成器 —— 参考图裁剪版（1024×1024，不透明 RGB PNG）。
+"""Energy Ledger App 图标生成器 —— 历史脚本（2.5.1 起已停用，仅作裁剪算法留档）。
 
+⚠️ 当前正式图标：用户提供的 Xcode 图标资产包
+   EnergyLedger/Resources/Assets.xcassets/AppIcon.appiconset/EnergyLedger_AppIcon_1024.png
+   + Contents.json（1024×1024 不透明 RGB，861,237 字节）。请勿运行本脚本覆盖它。
+
+历史说明（2.5 参考图裁剪版，1024×1024，不透明 RGB PNG）：
 2.5 要求（用户指示「直接裁剪这张图当图标」）：
 - 源图：Tools/assets/appicon_reference.png（用户提供的液态玻璃风格人民币图标，1254×1254 RGB）；
 - 只保留玻璃圆角方块本体（裁掉四周浅色背景与外部发光，边界见 CROP_BOX），

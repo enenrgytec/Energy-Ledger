@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 Assets.xcassets 的颜色集；AppIcon 委托给 make_app_icon.py（Liquid Glass，需要 Pillow + numpy）。"""
+"""生成 Assets.xcassets 的颜色集（AppIcon 不在此生成：使用用户提供的 EnergyLedger_AppIcon_1024.png 资产包）。"""
 import json
 import math
 import os
@@ -77,21 +77,10 @@ def main():
         write_json(os.path.join(ASSETS, "Colors", f"{name}.colorset", "Contents.json"),
                    color_set(light, dark, name))
 
-    icon_dir = os.path.join(ASSETS, "AppIcon.appiconset")
-    # App 图标由 Liquid Glass 生成器绘制（1024×1024 不透明 RGB PNG，无透明通道/无预加圆角）。
-    from make_app_icon import ICON_PATH, render_icon
-    img = render_icon()
-    Image.fromarray(img, mode="RGB").save(ICON_PATH, format="PNG", optimize=True)
-    write_json(os.path.join(icon_dir, "Contents.json"), {
-        "images": [{
-            "filename": "AppIcon.png",
-            "idiom": "universal",
-            "platform": "ios",
-            "size": "1024x1024"
-        }],
-        "info": {"author": "xcode", "version": 1}
-    })
-    print("Assets generated:", len(colors), "color sets + AppIcon.png (Liquid Glass)")
+    # AppIcon 自 2.5.1 起改为用户提供的 Xcode 图标资产（AppIcon.appiconset/Contents.json +
+    # EnergyLedger_AppIcon_1024.png，1024×1024 不透明 RGB）。本脚本不再生成/覆盖图标，
+    # 避免误跑时回退到旧的程序化或裁剪版本。
+    print("Assets generated:", len(colors), "color sets (AppIcon untouched: uses EnergyLedger_AppIcon_1024.png)")
 
 
 if __name__ == "__main__":

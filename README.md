@@ -53,7 +53,7 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - **账单页当日收支汇总**（2.4 起顶部汇总卡片已彻底移除，改为在每个日期分组标题右侧单行显示当日收入/支出，见 2.4 节；下方历史说明仅作沿革）：顶部卡片显示当日支出 / 当日收入 / 当日净结余 / 有效交易笔数，全部来自真实数据库经统一财务口径 `FinanceCalculationService` 计算；支持前后一天、日期选择、回到今天；退款冲减支出不计收入、转账与排除收支记录不参与；跨日（`NSCalendarDayChanged` / 进入前台 / 正在看今天时自动切到新一天）与交易变动后实时刷新；浏览历史日期时不被新一天强行切换。
 - **自然周期统计重构**：`FinanceCalculationService` 统一半开区间 `[start, end)`——日 `[当天 00:00, 次日 00:00)`；周为自然周（周一起始，`weekInterval` 不依赖 `firstWeekday`）；月 `[当月 1 日, 下月 1 日)`；年 `[1 月 1 日, 次年 1 月 1 日)`；全部用 `Calendar` 与本地时区，正确处理跨月/跨年/闰年（2024-02 有 29 天、跨年周 2026-12-28～2027-01-03）；周/月/年分别给出每日趋势（周 7 点、按月天数、年 12 个月）、分类占比、笔数、平均每日支出与月均消费。
 - **统计图表单击下钻**：Swift Charts 趋势图通过 `chartOverlay` + `SpatialTapGesture` 按触点横坐标定位数据点，无需长按、不与页面滚动冲突：日/周/月单击某天看当日账单，年单击某月看当月账单，分类环图（Canvas 绘制）单击扇区或分类行看该分类账单；弹出对应期间真实账单列表（`TransactionDrilldownSheet`）。
-- **Liquid Glass 新 App 图标**（2.4 起已替换为「蓝色渐变背景 + 中央单个玻璃质感 ¥」极简图标，见 2.4 节；下方为 2.2 历史说明）：`Tools/make_app_icon.py` 程序化生成 1024×1024 RGB 不透明 PNG（2× 超采样 + SDF 抗锯齿）：蓝/冰蓝/青渐变底 + 倾斜磨砂玻璃卡片 + 透明货币圆环 + 玻璃 ¥ + 星芒；无透明背景、不预加圆角与白边，由系统圆角遮罩裁切；已替换 `Assets.xcassets/AppIcon.appiconset/AppIcon.png`，模拟器主屏实拍与未签名 IPA 内 `AppIcon60x60@2x.png` / `AppIcon76x76@2x~ipad.png` / `Assets.car` 均已核对。
+- **Liquid Glass 新 App 图标**：2.5.1 起使用用户提供的 Xcode 图标资产 `AppIcon.appiconset/EnergyLedger_AppIcon_1024.png`（1024×1024 不透明 RGB，861,237 字节，`Contents.json` 单图引用）；2.5 为裁剪参考图（`Tools/make_app_icon.py`，已停用留档），2.4 为程序化绘制（以下为历史说明）：蓝/冰蓝/青渐变底 + 倾斜磨砂玻璃卡片 + 透明货币圆环 + 玻璃 ¥ + 星芒；无透明背景、不预加圆角与白边，由系统圆角遮罩裁切。模拟器主屏 `ui_home.png` 与未签名 IPA 内 `AppIcon60x60@2x.png` / `AppIcon76x76@2x~ipad.png` / `Assets.car` 均已按新资产核对。
 
 ## 2.4 升级要点（App 图标与首页、账单页面专项优化）
 
@@ -67,8 +67,9 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 
 ## 2.5 升级要点（完整备份 `.energybackup` 与数据恢复系统；图标改为裁剪参考图）
 
-### 图标
-- 2.5 起 `Tools/make_app_icon.py` 不再程序化绘制：读取 `Tools/assets/appicon_reference.png`（用户提供的液态玻璃 ¥ 参考图，1254×1254），按实测玻璃外沿 `CROP_BOX = (75, 65, 1175, 1190)` 裁剪 → LANCZOS 缩放 1024×1024 满幅不透明 RGB；参考图大圆角裁切后露出的浅色背景/白边由 `_corner_mask`（与画布边缘 4 邻域连通的 `min>200 && chroma<45` 像素）识别，仅在四角 `CORNER_ZONE = 320` 内用沿 1440 个角度扫描得到的最外玻璃边界做径向镜像填充（玻璃本体颜色延续到四角）。产出 `AppIcon.png` 1024×1024 RGB、922,164 字节；模拟器主屏 `ui_home.png` 可见无白角、无预加圆角白边的新图标。
+### 图标（2.5.1 起改用用户提供的 Xcode 资产包）
+- **当前（2.5.1）**：直接采用 `EnergyLedger_AppIcon_Xcode_Asset.zip` 中的 `AppIcon.appiconset/`（`Contents.json` + `EnergyLedger_AppIcon_1024.png`，1024×1024 RGB 不透明、861,237 字节），旧的 `AppIcon.png` 已移除；`Tools/make_assets.py` 不再覆盖 AppIcon，`Tools/make_app_icon.py` 停用留档。
+- 2.5 历史（参考图裁剪版，已停用）：`Tools/make_app_icon.py` 读取 `Tools/assets/appicon_reference.png`，按 `CROP_BOX = (75, 65, 1175, 1190)` 裁剪 → LANCZOS 1024×1024 → `_corner_mask` 四角径向镜像填充，产出 `AppIcon.png` 922,164 字节。
 
 ### 数据资产清单（实测源码盘点，不只 Transaction）
 | 资产 | 位置 / 键 | 是否进入 `.energybackup` |
@@ -109,6 +110,11 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - 恢复后设置写回使用 UserDefaults 测试套件验证；App 实际运行使用 `.standard`，`BackupService` 代码路径相同。
 - 真机 Face ID/钥匙串、系统权限与快捷指令重新配置仅做文案提示，按设计不迁移。
 - 未签名 IPA 无法安装到未越狱真机；真机自签安装后的卸载重装未执行。
+
+### 2.5.1 修复（旧版 JSON 无法选中 / 真实旧版导出金额解析）
+- **旧版 JSON 选不中**：根因是备份与恢复页的 `.fileImporter` 用共享状态 `importerAcceptsJSON ? [.json] : [.energyBackup]` 动态切换类型——点击「导入旧版 JSON 备份」时 `importerAcceptsJSON = true` 与 `showImporter = true` 同帧提交，选择器可能读取旧类型 `[.energyBackup]`（自定义 UTType），导致 `.json` 文件显示可选却无法完成选择；另一个入口「导入完整备份」也未允许 `.json`。修复：移除动态类型状态，两个入口统一使用固定 `allowedContentTypes = [.energyBackup, .json, .zip, .data]`，由文件内容自动识别格式（`BackupService.parse` 校验并给出中文失败原因）；按钮文案与说明同步标注 `.energybackup / .json`。
+- **旧版导出的千分位金额**：`ExportImportService.exportJSON` 的金额来自 `MoneyFormatter.string(..., showSymbol: false)`，≥1000 时可能带千分位逗号（如 `"1,234.56"`）。`JSONImportService.decimalFromBackupText` 现在会先严格校验并剥离合法分组的逗号/货币符号，`BackupDecimalCodec.decimal` 改为严格十进制校验（拒绝 `12abc`、`1,234.56`，不再前缀截断）。新增 `testRealLegacyExportJSONV1WithGroupedAmountsImportsCorrectly` 直接用真实 `ExportImportService.exportJSON` 产物导入并断言金额精确一致。
+- 验证：静态验收 **72/72 PASS**、反面探针 **48/48 可证伪**；`ui-verify.yml` run `51802545342`（提交 `0c86925626`）**142 tests / 0 failures**；`build-unsigned-ipa.yml` run `51803278891` `** BUILD SUCCEEDED **`，IPA **3,464,735 字节**（21 条目，`AppIcon60x60@2x.png` 34,741 B、`AppIcon76x76@2x~ipad.png` 51,496 B、`Assets.car` 1,592,456 B，解码像素与 `EnergyLedger_AppIcon_1024.png` 对应）。
 
 ## 编译与运行
 

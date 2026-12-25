@@ -110,11 +110,20 @@ final class BookkeepingV24Tests: XCTestCase {
         XCTAssertEqual(interval.end, d(2026, 12, 26, 0, 0, 0))
         XCTAssertEqual(interval.duration, 7 * 86_400, accuracy: 0.5)
 
-        // 恰好在 00:00 的账单归属当天；次日 00:00 不属于本区间
+        // 半开区间 `[start, end)` 经统一 closedRange 转换后：恰好在 00:00 的账单归属当天；次日 00:00 不属于本区间
+        // （注意 DateInterval.contains 是闭区间语义，会包含 end，不能用它验证半开边界）
         let start = Transaction(amount: 1, type: .expense, merchant: "零点", transactionDate: d(2026, 12, 19, 0, 0, 0))
         let nextMidnight = Transaction(amount: 99, type: .expense, merchant: "次日零点", transactionDate: d(2026, 12, 26, 0, 0, 0))
-        XCTAssertTrue(interval.contains(start.transactionDate))
-        XCTAssertFalse(interval.contains(nextMidnight.transactionDate))
+        let lastInstant = Transaction(amount: 5, type: .expense, merchant: "当日晚", transactionDate: d(2026, 12, 25, 23, 59, 59))
+        let window = FinanceCalculationService.closedRange(interval)
+        XCTAssertTrue(window.contains(start.transactionDate))
+        XCTAssertTrue(window.contains(lastInstant.transactionDate))
+        XCTAssertFalse(window.contains(nextMidnight.transactionDate))
+        // 与 StatisticsService 的实际筛选口径一致：次日 00:00 不计入本日/本窗口
+        let counted = [start, nextMidnight, lastInstant].filter { window.contains($0.transactionDate) }
+        XCTAssertEqual(counted.map(\.merchant), ["零点", "当日晚"])
+        // 窗口外的前一日 23:59:59 也不属于
+        XCTAssertFalse(window.contains(d(2026, 12, 18, 23, 59, 59)))
 
         // 跨年区间同样是按 Calendar 逐日推算（不是 168 小时）
         let crossYear = FinanceCalculationService.sevenDayInterval(endingOn: d(2027, 1, 3, 9), calendar: calendar)

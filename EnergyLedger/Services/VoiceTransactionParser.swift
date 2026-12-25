@@ -299,7 +299,7 @@ enum VoiceTransactionParser {
 
     static func cleanedRemark(_ text: String) -> String {
         var result = text
-        let dateWords = ["今天", "今日", "昨天", "昨日", "前天", "刚刚", "刚才", "上周", "上星期", "早上", "上午", "中午", "下午", "晚上", "今晚", "昨晚"]
+        let dateWords = ["今天", "今日", "昨天", "昨日", "前天", "刚刚", "刚才", "上周", "上星期", "今晚", "昨晚"]
         for word in dateWords {
             result = result.replacingOccurrences(of: word, with: "")
         }

@@ -133,7 +133,7 @@ enum TransactionIngestionService {
             context.insert(tx)
             existing.append(tx)
             insertedAny = true
-            outcomes.append(needsReview ? .needsReview(tx) : .posted(tx))
+            outcomes.append(needsReview ? ImportOutcome.needsReview(tx) : ImportOutcome.posted(tx))
         }
 
         if insertedAny {

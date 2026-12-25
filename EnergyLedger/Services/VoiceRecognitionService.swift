@@ -41,18 +41,20 @@ final class VoiceRecognitionService: NSObject, ObservableObject {
             return
         }
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self else { return }
                 guard status == .authorized else {
                     self.errorMessage = "未获得语音识别权限，请在系统设置中允许「语音识别」"
                     return
                 }
                 self.requestMicrophone { granted in
-                    guard granted else {
-                        self.errorMessage = "未获得麦克风权限，请在系统设置中允许「麦克风」"
-                        return
+                    Task { @MainActor in
+                        guard granted else {
+                            self.errorMessage = "未获得麦克风权限，请在系统设置中允许「麦克风」"
+                            return
+                        }
+                        self.beginRecording()
                     }
-                    self.beginRecording()
                 }
             }
         }
@@ -74,11 +76,11 @@ final class VoiceRecognitionService: NSObject, ObservableObject {
     private func requestMicrophone(_ completion: @escaping (Bool) -> Void) {
         if #available(iOS 17.0, *) {
             AVAudioApplication.requestRecordPermission { granted in
-                DispatchQueue.main.async { completion(granted) }
+                Task { @MainActor in completion(granted) }
             }
         } else {
             AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                DispatchQueue.main.async { completion(granted) }
+                Task { @MainActor in completion(granted) }
             }
         }
     }
@@ -112,7 +114,7 @@ final class VoiceRecognitionService: NSObject, ObservableObject {
             self.isRecording = true
 
             self.task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     guard let self else { return }
                     if let result {
                         self.transcript = result.bestTranscription.formattedString

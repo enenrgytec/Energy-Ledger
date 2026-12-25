@@ -307,7 +307,7 @@ enum ExcelImportService {
         let isTransferSheet = sheet.name.contains("转账")
             || (mapping[.transferInAccount] != nil && mapping[.transferOutAccount] != nil)
 
-        var working = existing
+        var seenOrderIDs: Set<String> = []
         var previewRows: [ExcelPreviewRow] = []
         let now = Date()
         // 没有收支方向列时：若全表存在负数金额，按银行流水符号约定（负=支出，正=收入）；
@@ -430,19 +430,14 @@ enum ExcelImportService {
                     transactionIdentifier: orderID,
                     screenshotHash: nil
                 )
-                if let hit = duplicateMatch(candidate: candidate, existing: working, now: now) {
+                if let id = orderID, !id.isEmpty, seenOrderIDs.contains(id) {
+                    duplicate = true
+                    duplicateReason = DuplicateReason.transactionID.rawValue
+                } else if let hit = duplicateMatch(candidate: candidate, existing: existing, now: now) {
                     duplicate = true
                     duplicateReason = hit.reason.rawValue
-                } else {
-                    // 模拟已接受行，避免同一文件内部重复行重复导入
-                    let placeholder = Transaction(
-                        amount: money.value, type: type, merchant: merchant, categoryID: classification.categoryID,
-                        platform: platform, transactionDate: date, transactionIdentifier: orderID,
-                        source: "Excel", status: type == .refund ? .refunded : .posted,
-                        isVerified: true, verificationStatus: .confirmed,
-                        includeInIncomeExpense: includeIncome, includeInBudget: includeBudget
-                    )
-                    working.append(placeholder)
+                } else if let id = orderID, !id.isEmpty {
+                    seenOrderIDs.insert(id)
                 }
             }
 
@@ -494,7 +489,7 @@ enum ExcelImportService {
             throw LedgerError.storageFailed("请先完成必填列映射：交易日期、金额")
         }
         let existing = TransactionRepository.fetchAll(in: context)
-        var working = existing
+        var seenOrderIDs: Set<String> = []
         var inserted = 0
         var duplicates = 0
         var failed = 0
@@ -502,12 +497,16 @@ enum ExcelImportService {
 
         for row in preview.rows {
             if row.error != nil { failed += 1; continue }
+            if let id = row.orderID, !id.isEmpty, seenOrderIDs.contains(id) {
+                duplicates += 1
+                continue
+            }
             let candidate = DuplicateCandidate(
                 amount: row.amount, merchant: row.merchant, platform: row.platform,
                 type: row.type, transactionDate: row.transactionDate,
                 transactionIdentifier: row.orderID, screenshotHash: nil
             )
-            if duplicateMatch(candidate: candidate, existing: working, now: now) != nil {
+            if duplicateMatch(candidate: candidate, existing: existing, now: now) != nil {
                 duplicates += 1
                 continue
             }
@@ -536,7 +535,7 @@ enum ExcelImportService {
                 transferOutAccount: row.transferOutAccount
             )
             context.insert(tx)
-            working.append(tx)
+            if let id = row.orderID, !id.isEmpty { seenOrderIDs.insert(id) }
             inserted += 1
         }
 

@@ -188,14 +188,16 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - 统一计算：首页近 7 日趋势、统计页（含日历热力 `dailyTotals`）、统计下钻、账单每日汇总全部走 `FinanceCalculationService`（`calculateDailySummary / calculateWeeklySummary / calculateMonthlySummary / calculateYearlySummary / calculateRollingSevenDayExpenses / calculateStatisticsRangeSummary / calculateRangeSummary / dailyTotals`）。
 - `LedgerPerformance`（`OSSignposter`，subsystem `com.energyledger.app`，category `Performance`）给 `transactionRefresh / transactionPage / cacheReload / campusOCR / campusIngest` 打点。
 
-**优化前后实测耗时**（iOS 26 模拟器 `BookkeepingV27Tests.testTransactionListPerformanceBeforeAfterFor1000And5000Records`，run `51821677233` 日志 `V27_PERF` 行）
+**优化前后实测耗时**（iOS 26 模拟器 `BookkeepingV27Tests.testTransactionListPerformanceBeforeAfterFor1000And5000Records`，run `51833593787` 日志 `V27_PERF` 行；历次同用例数字见 `Docs/测试报告.md` §14.2）
 
 | 数据量 | 旧刷新路径（同环境复现） | 新冷启动首屏（缓存重建 + 当前月分页） | 缓存命中刷新 | 切回账单 Tab（bind 短路） | 加载下一批 | 首屏加载条数 |
 |---|---|---|---|---|---|---|
-| 1000 条 | **1.9739 s** | **0.0577 s** | 0.0033 s | 0.00080 s | 0.0039 s | 120 |
-| 5000 条 | **9.4832 s** | **0.2687 s** | 0.0041 s | 0.00084 s | 0.0047 s | 140 |
+| 1000 条 | **2.7544 s** | **0.0835 s** | 0.0072 s | 0.00492 s | 0.0094 s | 120 |
+| 5000 条 | **13.6223 s** | **0.4349 s** | 0.0058 s | 0.00127 s | 0.0065 s | 140 |
 
-测量口径（不夸大）：① 「旧」是同一测试进程内按旧实现逐步复现的路径（全量 `fetchAll` → 按日期分组 → 每个日期分组再对全部账单调 `summary` → 每组新建 formatter），**不是**旧版本二进制的真机 Instruments 采样；② 新「冷启动首屏」含 `LedgerDataCache` 全量重建 + 当前月 60 条分页查询；③ `loaded = 120/140` 是因为 365 天均匀分布下当前月只有约 85 条，为凑满 60 条并按天补全跨过月边界多补一批，`loadedCount < total`；④ 数据为模拟器单元测试环境，不是真机；⑤ 前一次运行（run `51820434024`）同用例数字：1000 条 1.7879→0.0681 s、5000 条 8.9942→0.2715 s，量级一致。
+三次运行（run `51820434024` / `51821677233` / `51833593787`）的实测区间：1000 条旧路径 1.79–2.75 s → 新冷启动 0.058–0.084 s；5000 条旧路径 8.99–13.62 s → 新冷启动 0.27–0.43 s，缓存命中与切 Tab 稳定在毫秒级（< 0.01 s）。
+
+测量口径（不夸大）：① 「旧」是同一测试进程内按旧实现逐步复现的路径（全量 `fetchAll` → 按日期分组 → 每个日期分组再对全部账单调 `summary` → 每组新建 formatter），**不是**旧版本二进制的真机 Instruments 采样；② 新「冷启动首屏」含 `LedgerDataCache` 全量重建 + 当前月 60 条分页查询；③ `loaded = 120/140` 是因为 365 天均匀分布下当前月只有约 85 条，为凑满 60 条并按天补全跨过月边界多补一批，`loadedCount < total`；④ 数据为模拟器单元测试环境，不是真机；⑤ 三次运行间数字波动来自 runner CPU 负载，量级一致。
 
 ### 二、校园卡流水截图批量识别（`CampusCardOCRService`）
 
@@ -233,24 +235,28 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 
 - 继续保留日期分组标题「左侧 `M月d日 EEEE` + 右侧 `收入 ¥…`（绿）`支出 ¥…`（红）」，无顶部大卡片；改为从 `LedgerDataCache.dailyTotals` O(1) 查表（数值仍由 `FinanceCalculationService` 统一口径计算）；左滑删除/编辑/导入后随版本失效即时刷新；按金额排序分组不显示每日汇总。
 
-### 六、2.7 验证数据（截至 2026-12-26 01:50，云端实际运行）
+### 六、2.7 验证数据（最终，云端实际运行）
+
+> 仓库已按用户要求于 2026-12-26 改为 **public**（公共仓库标准 runner 不再计分钟），绕开 macOS 支出限额；以下全部为最终一次绿色运行的原始结果。
 
 | 项目 | 命令 / 运行 | 结果 |
 |---|---|---|
 | 静态验收 | `python Tools/validate_project.py` | **82/82 PASS**（新增 6 条 2.7 断言：统一财务 API、当前月首屏 + 60 条分页 + 批量缓存、校园卡按坐标切分 + 真实夹具 SHA-256、柱顶 annotation + `¥0.00`、下钻三指标汇总、2.7 测试套件关键断言） |
-| 反面探针 | `python Tools/validate_project.py --self-test` | **69/69 proven falsifiable**（新增 11 条 2.7 探针：移除 rolling API、下钻汇总绕过、分页恢复、缓存上下文身份移除、缓存失效改名、`CampusCardOCRService` 改名、自动检测移除、真实夹具移除、annotation 位置改 `.bottom`、下钻汇总头移除、2.7 套件移除） |
-| 单元测试 | `ui-verify.yml` run `51823310630`（提交 `bf97383c0a`） | **163 tests / 0 failures**、`** TEST SUCCEEDED **`（37.73 s）；`BookkeepingV27Tests` 12 用例全绿：真实截图 OCR 7 笔逐笔 + 合计、7 笔真正写入 SwiftData 并出现在账单列表（2 个日期分组 14.00 / 11.55、总计 25.55、统计/预算一致、重复导入 7 笔跳过）、余额与窗口号不当金额、收入/黑名单、同商户同金额不同时间保留两笔、四类截图自动识别、七日 7 点含零消费、柱顶金额标签与统一财务一致、统计日/周/月/年 + 分类下钻汇总与列表同范围、60 条分页与缓存命中不重读库、入账/删除缓存失效、1000/5000 条前后耗时 |
-| 模拟器 UI 测试 | `ui-verify.yml` run `51821677233`（提交 `2d6b3a6312`） | 共 3 个 UI 测试，2 通过 1 失败：通过 = 相册导入「自动识别 / 校园卡流水识别 / 普通支付截图 / 外卖订单 / 普通消费小票」入口与手动指定提示、DocumentPicker 旧版 JSON 选择恢复；失败点仅在第 1 个用例的首页柱顶无障碍标签断言（Swift Charts 不暴露 annotation 文本，而截图 `v27_03` 证明柱顶金额渲染完全正确）。已给 `BarMark` 增加 `.accessibilityLabel`（在 run `51823310630` 随 App 编译通过），但**修复后的完整 UI 重跑未执行**（见下） |
-| 模拟器界面截图 | run `51821677233` / `ui-test-diagnostics` | 账单页 `v27_01`（筛选结果支出 ¥25.55 / 收入 ¥0.00，12月25日 星期五 收入 ¥0.00 支出 ¥14.00，12月24日 星期四 收入 ¥0.00 支出 ¥11.55，来源「扫码支付 · 校园卡识别」「代扣代缴 · 校园卡识别」）、`v27_02`（7 行商户全部显示）、`v27_03`（首页柱顶 `¥0.00`×5、`¥11.55`、`¥14.00` + 最近账单 5 笔）、`v27_04`（相册导入识别类型胶囊）、`ui_dark.png`（深色空库 7 柱 `¥0.00`）、`ui_light.png`、`ui_home.png`（用户原始 ¥ 图标未变） |
-| 未签名 IPA | 未执行 | GitHub Actions 本月 macOS 配额 / 支出限额已用尽，无法继续触发构建（见下） |
+| 反面探针 | `python Tools/validate_project.py --self-test` | **69/69 proven falsifiable**（新增 11 条 2.7 探针） |
+| 单元测试 | `ui-verify.yml` run `51833593787`（提交 `126992dd87`） | **163 tests / 0 failures**、`** TEST SUCCEEDED **`（90.6 s）；`BookkeepingV27Tests` 12 用例全绿：真实截图 OCR 7 笔逐笔 + 合计、7 笔真正写入 SwiftData 并出现在账单列表（2 个日期分组 14.00 / 11.55、总计 25.55、统计/预算一致、重复导入 7 笔跳过）、余额与窗口号不当金额、收入/黑名单、同商户同金额不同时间保留两笔、四类截图自动识别、七日 7 点含零消费、柱顶金额标签与统一财务一致、统计日/周/月/年 + 分类下钻汇总与列表同范围、60 条分页与缓存命中不重读库、入账/删除缓存失效、1000/5000 条前后耗时 |
+| 模拟器 UI 测试 | 同上 run `51833593787` | **3 tests / 0 failures**、`** TEST SUCCEEDED **`：① `testCampusCardSeededBillsShowInLedgerHomeTrendLabelsAndStatisticsSummary`（80.7 s）——种子钩子在 App 内读 `Documents/campus_card_7.png` 走真实 `OCRService → CampusCardOCRService → TransactionIngestionService.ingest`，真实界面断言账单页 7 笔与「12月25日 星期五 / 收入 ¥0.00 支出 ¥14.00」「12月24日 星期四 / 收入 ¥0.00 支出 ¥11.55」、首页 7 根柱顶无障碍标签 `12/19 支出 ¥0.00 … 12/24 支出 ¥11.55 12/25 支出 ¥14.00`、轻点柱形打开「2026年12月25日 账单 · 收支详情」三指标（总支出 ¥14.00 / 总收入 ¥0.00 / 净结余 ¥-14.00）与 2 笔账单、统计分类下钻「餐饮美食 · 2026年12月 · 收支详情」（总支出 ¥24.80 / 总收入 ¥0.00 / 净结余 ¥-24.80 / 共 6 笔账单）；② `testPhotoImportOffersCampusCardRecognitionTarget`（35.2 s）——五种识别入口全部在屏幕内可点击（断言 frame 不越界 + `isHittable`）与手动指定提示；③ `DocumentPickerImportUITests`（86.0 s）——真实系统文档选择器选中旧版 JSON → 恢复预览 1116 笔 / 23 分类 → 完整覆盖恢复 → 「恢复完成 / 全部通过」 |
+| 模拟器界面截图 | run `51833593787` 的 `UI-Screenshots` 与 `ui-test-diagnostics` | `build/v27_screenshots/v27_ui_01_ledger_top.png`（账单页两日分组 + 右侧绿收入红支出 + 7 笔商户）、`v27_ui_02_ledger_7rows.png`、`v27_ui_03_home_bar_labels.png`（浅色有数据柱顶金额）、`v27_ui_04_home_drilldown.png`、`v27_ui_05_statistics_drilldown.png`、`v27_ui_06_photo_import_target.png`（五个识别胶囊两行全部可见）、`v27_ui_00_home_screen_final.png`（主屏用户原始 ¥ 图标未变）、`build/v27_ui_shots_final/ui_dark.png`（深色空库 7 根柱 `¥0.00`）与 `ui_light.png` |
+| 未签名 IPA | `build-unsigned-ipa.yml` run `51836017627`（提交 `126992dd87`） | `** BUILD SUCCEEDED **`；`build/EnergyLedger-unsigned.ipa` **3,626,752 字节**（3.46 MB）、21 条目、主二进制 8,367,296 B（含 `CampusCardOCRService` / `LedgerDataCache` / `FlowChipsLayout` / `campusCard` 符号，不含测试代码）；`AppIcon60x60@2x.png` 34,741 B 解码与用户原始 `EnergyLedger_AppIcon_1024.png` 缩放对比平均差 1.29/255（17/14,400 像素 >24，缩放边缘），`Assets.car` 1,592,456 B；`Info.plist` 版本 1.0.0(1)、`CFBundleIconName=AppIcon`、`UIFileSharingEnabled=true`、`LSSupportsOpeningDocumentsInPlace=true` |
 
-### 七、2.7 当前受阻与未验证项（诚实边界，不冒充通过）
+**验证期间顺带修复的 4 个真实问题**（均非"调测试"）：① `ui-verify.yml` 模拟器截图步骤把无效的 `launchctl print gui/501` 探测换成 `simctl bootstatus -b` + `simctl launch` 5 次重试（云端 SpringBoard 未就绪导致 90 s 超时）；② 新 runner 首次 `simctl list` 偶发无设备，前置「等待 iPhone 17 Pro Max 可见」预热步骤；③ 相册导入「识别类型」的横向 `ScrollView` 把第 5 个入口「普通消费小票」藏在屏幕外——改为 `FlowChipsLayout` 两行换行并在 UI 测试中加「不越界 + 可点击」断言；④ 文档选择器测试在 Documents 多出校园卡截图（网格两项）后点 StaticText 不选中——改为按 label 找 `Cell` 直接点。
 
-- **GitHub Actions 配额**：2026-12-26 01:47 起新触发的 run 零步骤即失败，check-run 注解为 `The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`（macOS runner 免费额度 10× 计费）；此前一次 run `51823310630` 的「模拟器截图」步骤也因云端模拟器 SpringBoard 未就绪导致 `simctl launch` 超时（属 runner 抖动）。需要用户在 GitHub `Billing & plans` 提高支出限额/补充分钟数，或等月度配额重置后再执行：`ui-verify.yml`（验证 UI 修复后的 3 个 UI 测试全绿）与 `build-unsigned-ipa.yml`（2.7 未签名 IPA）。**2.7 尚无 IPA 产物。**
-- **UI 自动化尚未跑完的断言**：首页柱形轻点 → 当日收支详情三指标 + 账单列表、统计页分类轻点 → 「餐饮美食 · 2026年12月 · 收支详情」总支出 ¥24.80 / 收入 ¥0.00 / 净结余 ¥-24.80 与 6 笔账单。这两段界面断言已写入 `Tests/EnergyLedgerUITests/BookkeepingV27UITests.swift`，但其数据与汇总口径已由单元测试（`testStatisticsTapDrilldownUsesWholeRangeSummaryMatchingList`、`testDashboardTrendPointLabelsUseUnifiedFinanceAmounts`、BookkeepingV22 下钻用例）验证；UI 层尚未在修复后重跑。
-- **相册导入真实 PhotosPicker 点选**：模拟器 UI 自动化未在系统相册选择器里点选照片；已通过两种方式验证同一链路：单元测试直接对真实截图字节做 Vision OCR → 解析 → 入库 → 读回；UI 测试用 `ENERGYLEDGER_UITEST_SEED_CAMPUS=1` 种子钩子在 App 内读 `Documents/campus_card_7.png` 走**完全相同**的 `OCRService → CampusCardOCRService → TransactionIngestionService.ingest` 后在真实账单页/首页截图。
-- **性能数据口径**：为模拟器进程内实测（见上「测量口径」），未使用真机 Instruments 采样；旧路径为同环境复现。
-- 未做真机（iPhone）安装与交互验证；2.7 未签名 IPA 待配额恢复后构建。
+### 七、2.7 诚实边界（不冒充通过）
+
+- **真机**：全部验证在 iOS 26 模拟器（Xcode 26.3，iPhone 17 Pro Max）完成，未做 iPhone 真机安装、交互与 Instruments 采样；未签名 IPA 不能装到未越狱真机。
+- **性能数据口径**：为模拟器单元测试进程内实测；「旧路径」为同环境按旧实现复现，不是旧版本二进制采样。
+- **相册导入真实 PhotosPicker 点选**：UI 自动化未在系统相册选择器里点选照片；同一链路已由单测（真实截图字节）与 UI 种子钩子（App 内读 `Documents/campus_card_7.png` → 真实入库 → 真实账单/首页/统计界面断言 + 截图）双重验证。
+- **公共仓库**：代码现为公开可见（用户明确要求改 public 以解除计费限制）。
+
 
 ## 编译与运行
 

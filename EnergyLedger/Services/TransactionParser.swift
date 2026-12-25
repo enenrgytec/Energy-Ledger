@@ -6,6 +6,7 @@ struct ParsedTransaction: Sendable {
     let amountScore: Double
     let merchant: String?
     let merchantScore: Double
+    let merchantSource: String
     let transactionDate: Date?
     let dateScore: Double
     /// 交易方向（与消费类别无关）
@@ -21,22 +22,26 @@ struct ParsedTransaction: Sendable {
     let remark: String?
     let product: String?
     let overallConfidence: Double
+    /// 仅保留诊断信息；2.2 起金额有效即入账，不再以这些原因阻断自动保存。
     let blockingReasons: [String]
     let warningReasons: [String]
     let autoPostable: Bool
     let recognizedText: String
 }
 
-/// 基于页面类型、方向证据、金额正则与位置综合解析；方向与分类完全解耦。
+/// 基于页面结构、方向证据、金额正则与位置综合解析；方向与分类完全解耦。
 enum TransactionParser {
     private static let failureKeywords = ["支付失败", "付款失败", "交易失败", "转账失败", "未支付", "待支付", "支付取消", "交易关闭", "订单已关闭", "已取消", "支付超时", "Payment Failed", "Transaction Failed", "Payment Declined"]
-    private static let pendingKeywords = ["待支付", "待付款", "等待付款", "支付超时", "确认付款"]
+    private static let pendingKeywords = ["待支付", "待付款", "等待付款", "支付超时", "确认付款", "退款处理中", "处理中", "支付中"]
     private static let refundKeywords = ["退款成功", "已退款", "退款到账", "全额退款", "部分退款", "交易撤销", "原路退回", "退款金额", "Refund Successful", "Refunded"]
     private static let successKeywords = ["支付成功", "付款成功", "交易成功", "转账成功", "收款成功", "已支付", "支付完成", "充值成功", "缴费成功", "扣款成功", "交易已完成", "购买成功", "Payment Successful", "Payment Success", "Transaction Successful", "Paid"]
-    private static let amountLabelKeywords = ["金额", "实付", "合计", "总计", "支付金额", "付款金额", "交易金额", "退款金额", "订单金额", "应付", "Amount", "Total", "Paid"]
-    private static let excludeAmountKeywords = ["余额", "可用余额", "账户余额", "优惠", "立减", "折扣", "红包抵扣", "积分", "限额", "免密", "找零", "找赎"]
+    /// 外卖/订单详情页没有「支付成功」字样，但「商家已接单 / 骑手正在赶往商家」代表已支付订单。
+    private static let orderProgressKeywords = ["商家已接单", "骑手正在赶往商家", "骑手已取货", "骑手正在取餐", "配送中", "订单已完成", "交易完成", "待收货", "已发货", "订单提交成功", "下单成功"]
+    private static let topAmountLabelKeywords = ["实付金额", "实付", "合计", "总计", "付款金额", "支付金额", "交易金额", "退款金额", "应付金额"]
+    private static let weakAmountLabelKeywords = ["金额", "订单金额", "商品金额", "消费金额", "应付", "收款金额", "待支付"]
+    private static let amountLabelKeywords = topAmountLabelKeywords + weakAmountLabelKeywords
+    private static let excludeAmountKeywords = ["余额", "可用余额", "账户余额", "优惠", "立减", "折扣", "红包抵扣", "积分", "限额", "免密", "找零", "找赎", "原价", "满减", "预计送达", "强风"]
     private static let paymentMethodKeywords = ["零钱通", "零钱", "余额宝", "花呗", "借呗", "信用卡", "储蓄卡", "银行卡", "招商银行", "工商银行", "建设银行", "农业银行", "中国银行", "交通银行", "浦发银行", "中信银行", "Apple Pay", "云闪付"]
-    private static let labelNoise = Set(["商户", "商家", "付款", "支付", "成功", "失败", "退款", "金额", "时间", "日期", "订单", "单号", "备注", "合计", "实付", "交易", "微信支付", "支付宝", "服务器", "返回", "完成", "详情", "查看", "账单", "零钱", "余额"])
 
     /// 会被视为交易平台的消费场景（商户品牌不算平台，避免把“星巴克”当支付平台）。
     private static let commercePlatforms: [(name: String, keywords: [String])] = [
@@ -65,41 +70,47 @@ enum TransactionParser {
         var blocking: [String] = []
         var warnings: [String] = []
 
-        // 1. 交易状态（硬门槛：没有明确成功状态不自动入账，但交易仍可保存为待核实）
+        // 1. 交易状态：失败/待付款属于未完成交易；订单进行中视为已支付
         let statusResult = detectStatus(lines: lines)
-        if statusResult.score < AppConfiguration.minimumStatusScore {
-            blocking.append("未明确识别到支付成功状态")
+        if statusResult.status == .failed {
+            blocking.append("页面显示支付失败，不生成账单")
+        }
+        if statusResult.status == .pending {
+            blocking.append("交易尚未完成（待付款/处理中）")
         }
 
-        // 2. 金额（严格验证，绝不猜测；识别不到保持 nil）
+        // 2. 金额：只接受结构化金额，绝不猜测（学校食堂名称中的 15 不会成为金额）
         let amountResult = detectAmount(lines: lines)
-        if amountResult.value == nil || amountResult.score < AppConfiguration.minimumAmountScore {
-            blocking.append("金额缺失或置信度不足")
+        if amountResult.value == nil {
+            blocking.append("未识别到有效金额")
+        } else if amountResult.score < 0.45 {
+            warnings.append("金额置信度偏低，仍按识别结果入账")
         }
         if amountResult.ambiguous {
-            blocking.append("存在多个候选金额，无法唯一确定")
+            warnings.append("存在多个金额候选，已按标签/位置选择最可信金额")
         }
 
-        // 3. 交易时间
+        // 3. 交易时间：优先完整日期 + 邻近时间；没有可靠时间时由上层使用截图时刻
         let dateResult = detectDate(lines: lines, captureDate: captureDate, calendar: calendar)
-        if dateResult.date == nil || dateResult.score < AppConfiguration.minimumDateScore {
-            blocking.append("未识别到可信交易时间")
-        } else if dateResult.score < 0.8 {
-            warnings.append("交易时间由截图时刻补全，建议核对")
+        if dateResult.date == nil {
+            warnings.append("未识别到交易时间，将使用截图时间")
         }
 
         let platform = detectPlatform(lines: lines)
 
-        // 4. 商户：非交易页面（无金额且无明确状态）不臆造商户
-        let merchantResult: (merchant: String?, score: Double, product: String?)
+        // 4. 商户：基于 OCR 坐标与页面结构识别，黑名单状态词永不作为商户
+        let merchantResult: MerchantExtractionResult
         if amountResult.value == nil && statusResult.status == .needsReview && !containsPlatform(text: recognizedText) {
-            merchantResult = (nil, 0, MerchantRecognitionService.extractProduct(from: lines))
+            merchantResult = MerchantExtractionResult(merchant: nil, score: 0, product: MerchantRecognitionService.extractProduct(from: lines), source: "无")
         } else {
-            let match = detectMerchant(lines: lines, platform: platform)
-            merchantResult = (match.merchant, match.score, match.product)
+            merchantResult = MerchantExtractionService.extract(
+                lines: lines,
+                platform: platform,
+                amountLine: amountResult.line
+            )
         }
-        if merchantResult.merchant == nil || merchantResult.score < AppConfiguration.minimumMerchantScore {
-            blocking.append("商户信息不足")
+        if merchantResult.merchant == nil {
+            warnings.append("未识别到商户名称，将使用未知商户入账")
         }
 
         // 5. 页面类型 + 交易方向（完全独立于分类）
@@ -111,46 +122,39 @@ enum TransactionParser {
             hasCommerceIdentity: merchantResult.merchant != nil || platform != nil
         )
         if directionResult.direction == .unknown {
-            blocking.append("无法判断交易方向（收入 / 支出）")
+            warnings.append("无法判断交易方向，将按支出入账并允许随时修改")
         } else if directionResult.isAmbiguous {
-            blocking.append("交易方向存在冲突证据")
+            warnings.append("交易方向证据不一致，已按支付场景处理")
         }
 
         let paymentMethod = detectPaymentMethod(lines: lines)
         let transactionID = detectTransactionIdentifier(lines: lines)
         let remark = detectRemark(lines: lines)
 
-        // 6. 综合置信度（方向权重 25%，不再使用 OCR 平均置信度）
+        // 6. 综合置信度仅用于展示/诊断，不再作为入账门槛
         let overall = amountResult.score * 0.35
             + statusResult.score * 0.15
             + merchantResult.score * 0.15
             + dateResult.score * 0.10
             + directionResult.score * 0.25
-
         if overall < AppConfiguration.minimumOverallConfidence {
-            blocking.append("综合识别可信度不足")
-        }
-        if statusResult.status == .failed {
-            blocking.append("页面显示支付失败，不自动记账")
-        }
-        if statusResult.status == .refunded || directionResult.direction == .refund {
-            blocking.append("退款交易需人工确认关联原账单")
-        }
-        if statusResult.status == .pending || page == .pendingPayment {
-            blocking.append("交易尚未完成（待付款）")
+            warnings.append("综合识别可信度不足，仍按有效金额入账")
         }
 
-        let autoPostable = blocking.isEmpty
-            && statusResult.status == .posted
-            && amountResult.value != nil
-            && directionResult.direction != .unknown
-            && !directionResult.isAmbiguous
+        // 2.2 唯一入账条件：识别到有效金额，且不是失败/待付款页面。
+        // 商户未知、分类兜底、置信度低都不能阻止自动保存。
+        let autoPostable = amountResult.value != nil
+            && statusResult.status != .failed
+            && statusResult.status != .pending
+            && page != .pendingPayment
+            && page != .failure
 
         return ParsedTransaction(
             amount: amountResult.value,
             amountScore: amountResult.score,
             merchant: merchantResult.merchant,
             merchantScore: merchantResult.score,
+            merchantSource: merchantResult.source,
             transactionDate: dateResult.date,
             dateScore: dateResult.score,
             direction: directionResult.direction,
@@ -176,19 +180,27 @@ enum TransactionParser {
 
     private static func detectStatus(lines: [OCRLine]) -> (status: TransactionStatus, score: Double) {
         let lowered = lines.map { $0.text.lowercased() }.joined(separator: " ")
+        // 先判断明确的失败；「待支付/未支付」属于未完成而不是失败。
         for keyword in failureKeywords where lowered.contains(keyword.lowercased()) {
-            // 「待支付 / 未支付」属于未完成，不是失败；仍不自动入账
             if pendingKeywords.contains(where: { keyword.contains($0) || $0.contains(keyword) }) {
                 return (.pending, max(0.8, confidence(for: keyword, in: lines)))
             }
             let conf = confidence(for: keyword, in: lines)
             return (.failed, min(1.0, 0.85 + 0.15 * conf))
         }
+        for keyword in pendingKeywords where lowered.contains(keyword.lowercased()) {
+            let conf = confidence(for: keyword, in: lines)
+            return (.pending, min(1.0, 0.82 + 0.15 * conf))
+        }
         for keyword in refundKeywords where lowered.contains(keyword.lowercased()) {
             let conf = confidence(for: keyword, in: lines)
             return (.refunded, min(1.0, 0.85 + 0.15 * conf))
         }
         for keyword in successKeywords where lowered.contains(keyword.lowercased()) {
+            let conf = confidence(for: keyword, in: lines)
+            return (.posted, min(1.0, 0.85 + 0.15 * conf))
+        }
+        for keyword in orderProgressKeywords where lowered.contains(keyword.lowercased()) {
             let conf = confidence(for: keyword, in: lines)
             return (.posted, min(1.0, 0.85 + 0.15 * conf))
         }
@@ -205,69 +217,125 @@ enum TransactionParser {
 
     // MARK: - 金额
 
-    private struct AmountCandidate {
-        let value: Decimal
+    private struct AmountDetection {
+        let value: Decimal?
         let score: Double
-        let box: CGRect
+        let ambiguous: Bool
+        let line: OCRLine?
+    }
+
+    private struct AmountGroup {
+        var score: Double
+        var line: OCRLine
     }
 
     private static let amountPattern = "(?:[¥￥]|RMB|CNY|人民币|\\$|USD)?\\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.([0-9]{1,2}))?\\s*(?:元)?"
 
-    private static func detectAmount(lines: [OCRLine]) -> (value: Decimal?, score: Double, ambiguous: Bool) {
-        var grouped: [Decimal: (best: Double, count: Int, box: CGRect)] = [:]
+    private static func detectAmount(lines: [OCRLine]) -> AmountDetection {
+        var grouped: [Decimal: AmountGroup] = [:]
 
         for line in lines {
-            let sanitized = stripDateAndIDs(from: line.text)
-            let hasExplicitExclusion = excludeAmountKeywords.contains { sanitized.contains($0) }
-            let hasAmountLabel = amountLabelKeywords.contains { sanitized.contains($0) }
-            if hasExplicitExclusion && !hasAmountLabel { continue }
-
-            let hasCurrency = sanitized.contains("¥") || sanitized.contains("￥")
-                || sanitized.contains("RMB") || sanitized.contains("CNY")
-                || sanitized.contains("人民币") || sanitized.contains("元")
-                || sanitized.contains("$") || sanitized.contains("USD")
-            let hasTwoDecimals = sanitized.range(of: "[0-9]+\\.[0-9]{2}", options: .regularExpression) != nil
-            guard hasCurrency || hasAmountLabel || hasTwoDecimals else { continue }
+            let raw = line.text
+            let compacted = raw.replacingOccurrences(of: " ", with: "")
+            if compacted.contains("预计送达") || compacted.contains("预计") && compacted.contains("送达") {
+                continue
+            }
+            let sanitized = stripDateAndIDs(from: raw)
+            let hasAnyLabel = amountLabelKeywords.contains { sanitized.contains($0) }
+            let hasGlobalExclusion = excludeAmountKeywords.contains { sanitized.contains($0) }
+            if hasGlobalExclusion && !hasAnyLabel { continue }
 
             guard let regex = try? NSRegularExpression(pattern: amountPattern) else { continue }
-            let nsRange = NSRange(sanitized.startIndex..<sanitized.endIndex, in: sanitized)
-            for match in regex.matches(in: sanitized, options: [], range: nsRange) {
-                guard let intRange = Range(match.range(at: 1), in: sanitized) else { continue }
-                var numeric = String(sanitized[intRange]).replacingOccurrences(of: ",", with: "")
-                if let fracRange = Range(match.range(at: 2), in: sanitized) {
-                    numeric += "." + String(sanitized[fracRange])
+            let ns = sanitized as NSString
+            let sanitizedLength = ns.length
+            for match in regex.matches(in: sanitized, options: [], range: NSRange(location: 0, length: sanitizedLength)) {
+                let fullRange = match.range(at: 0)
+                let intRange = match.range(at: 1)
+                guard intRange.location != NSNotFound else { continue }
+                var numeric = ns.substring(with: intRange).replacingOccurrences(of: ",", with: "")
+                let fracRange = match.range(at: 2)
+                let hasFraction = fracRange.location != NSNotFound
+                let fractionLength = hasFraction ? fracRange.length : 0
+                if hasFraction {
+                    numeric += "." + ns.substring(with: fracRange)
                 }
                 guard let value = Decimal(string: numeric), value > 0, value < 99_999_999 else { continue }
 
+                let fullText = ns.substring(with: fullRange)
+                let charBefore: String = fullRange.location > 0
+                    ? ns.substring(with: NSRange(location: fullRange.location - 1, length: 1))
+                    : ""
+                let afterLocation = NSMaxRange(fullRange)
+                let charAfter: String = afterLocation < sanitizedLength
+                    ? ns.substring(with: NSRange(location: afterLocation, length: 1))
+                    : ""
+                let prefixStart = max(0, fullRange.location - 10)
+                let localPrefix = ns.substring(with: NSRange(location: prefixStart, length: fullRange.location - prefixStart))
+                let beforeStart = max(0, intRange.location - 8)
+                let localBefore = ns.substring(with: NSRange(location: beforeStart, length: intRange.location - beforeStart))
+
+                let hasCurrency = fullText.contains("¥") || fullText.contains("￥") || fullText.contains("$")
+                    || fullText.contains("RMB") || fullText.contains("CNY") || fullText.contains("人民币")
+                    || fullText.contains("USD") || fullText.contains("元")
+                    || charBefore == "¥" || charBefore == "￥" || charBefore == "$" || charAfter == "元"
+                let hasTopLabel = topAmountLabelKeywords.contains { localPrefix.contains($0) }
+                let hasWeakLabel = weakAmountLabelKeywords.contains { localPrefix.contains($0) }
+                let hasLocalExclusion = excludeAmountKeywords.contains { localBefore.contains($0) } && !hasTopLabel
+                if hasLocalExclusion { continue }
+                let isSigned = ["-", "−", "–", "—", "+"].contains(charBefore)
+                let precededByHanOrDigit = charBefore.range(of: "[\\p{Han}0-9]", options: .regularExpression) != nil
+                let followedByHanOrDigit = charAfter.range(of: "[\\p{Han}0-9]", options: .regularExpression) != nil
+                let isPlainStandaloneDecimal = hasFraction && !precededByHanOrDigit && !followedByHanOrDigit
+                let hasLabel = hasTopLabel || hasWeakLabel
+
+                // 关键：没有货币符号/标签/正负号/独立小数的裸数字（学一食堂二层15、6级、共2件、手机号）不是金额。
+                guard hasCurrency || hasLabel || isSigned || isPlainStandaloneDecimal else { continue }
+                if !hasFraction && !hasCurrency && !hasLabel && !isSigned { continue }
+                if precededByHanOrDigit && !hasCurrency && !hasTopLabel { continue }
+
                 var score: Double = 0
                 if hasCurrency { score += 0.35 }
-                if hasAmountLabel { score += 0.35 }
-                if match.range(at: 2).location != NSNotFound {
+                if hasTopLabel { score += 0.45 } else if hasWeakLabel { score += 0.28 }
+                if hasFraction {
                     score += 0.10
-                    if hasCurrency { score += 0.05 }
+                    if fractionLength == 2 { score += 0.04 }
                 }
+                if isSigned { score += 0.10 }
                 score += Double(line.confidence) * 0.15
                 if line.boundingBox.height >= 0.022 { score += 0.10 }
                 else if line.boundingBox.height >= 0.016 { score += 0.05 }
-                if line.boundingBox.midY >= 0.30 && line.boundingBox.midY <= 0.78 { score += 0.05 }
-                if hasExplicitExclusion { score -= 0.25 }
-                score = min(1.0, max(0, score))
+                // 保留未截断的原始分用于候选排序：否则「实付(1.19)」与普通「金额(1.01)」都会被截成 1.0 而无法区分。
+                score = max(0, score)
 
-                if let existing = grouped[value] {
-                    grouped[value] = (max(existing.best, score), existing.count + 1, existing.box)
+                // 同一金额出现在多行（列表截图里 2.50 可能出现两次）时：分数接近就保留更靠上的那一行，
+                // 列表截图的最上面一行永远是最新一笔交易，绝不能让下方重复金额靠次数把首行挤掉。
+                if var existing = grouped[value] {
+                    let bestScore = max(existing.score, score)
+                    if score > existing.score + 0.045
+                        || (abs(score - existing.score) <= 0.045 && line.boundingBox.midY > existing.line.boundingBox.midY + 0.004) {
+                        existing.line = line
+                    }
+                    existing.score = bestScore
+                    grouped[value] = existing
                 } else {
-                    grouped[value] = (score, 1, line.boundingBox)
+                    grouped[value] = AmountGroup(score: score, line: line)
                 }
             }
         }
 
-        let sorted = grouped.map { value, info -> (value: Decimal, score: Double) in
-            (value, min(1.0, info.best + (info.count > 1 ? 0.05 : 0)))
-        }.sorted { $0.score > $1.score }
+        let ranked = grouped.map { value, group -> (value: Decimal, score: Double, line: OCRLine) in
+            (value, group.score, group.line)
+        }.sorted { lhs, rhs in
+            // 分数接近的候选视为同一档，优先选页面更靠上的记录（列表截图最上面是最新一笔）；
+            // 只有分数拉开明显差距（例如「实付/合计」带标签金额 vs 普通金额）时才按分数排序。
+            if abs(lhs.score - rhs.score) > 0.045 { return lhs.score > rhs.score }
+            let dy = lhs.line.boundingBox.midY - rhs.line.boundingBox.midY
+            if abs(dy) > 0.004 { return dy > 0 }
+            return lhs.value > rhs.value
+        }
 
-        guard let top = sorted.first else { return (nil, 0, false) }
-        let ambiguous = sorted.count > 1 && sorted[1].score >= max(AppConfiguration.minimumAmountScore, top.score - 0.12)
-        return (top.value, top.score, ambiguous)
+        guard let top = ranked.first else { return AmountDetection(value: nil, score: 0, ambiguous: false, line: nil) }
+        return AmountDetection(value: top.value, score: min(1.0, top.score), ambiguous: ranked.count > 1, line: top.line)
     }
 
     private static func stripDateAndIDs(from text: String) -> String {
@@ -288,79 +356,156 @@ enum TransactionParser {
     private static func detectDate(lines: [OCRLine], captureDate: Date, calendar: Calendar) -> (date: Date?, score: Double) {
         let fullPattern = "(\\d{4})\\s*[-/年.]\\s*(\\d{1,2})\\s*[-/月.]\\s*(\\d{1,2})\\s*日?(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?"
         let relativePattern = "(今天|今日|昨天|昨日)\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2}))?"
-        let timePattern = "(\\d{1,2}):(\\d{2})(?::(\\d{2}))?"
+        let timePattern = "^\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*$"
+
+        // 预计送达/配送时效不是交易时间，必须排除；「17:19」这类与「预计送达」同一水平带的大号时间也不能当交易时间。
+        let deliveryAnchors: [CGFloat] = lines.compactMap { line in
+            let compacted = line.text.replacingOccurrences(of: " ", with: "")
+            if compacted.contains("预计送达") || (compacted.contains("预计") && compacted.contains("送达")) || compacted.contains("送达时间") {
+                return line.boundingBox.midY
+            }
+            return nil
+        }
+        func isDeliveryRelated(_ line: OCRLine) -> Bool {
+            let compacted = line.text.replacingOccurrences(of: " ", with: "")
+            if compacted.contains("预计送达") || compacted.contains("预计") || compacted.contains("送达") {
+                return true
+            }
+            if compacted.contains("配送时间") || compacted.contains("强风") { return true }
+            let pureTime = compacted.range(of: "^\\d{1,2}:\\d{2}(?::\\d{2})?$", options: .regularExpression) != nil
+            guard pureTime else { return false }
+            return deliveryAnchors.contains { abs($0 - line.boundingBox.midY) <= 0.035 }
+        }
+        let dateCandidates = lines.filter { !isDeliveryRelated($0) }
 
         var best: (date: Date, score: Double)?
+        var fullDateComponents: (year: Int, month: Int, day: Int, hour: Int?, minute: Int?, second: Int?, score: Double, line: OCRLine)?
 
-        for line in lines {
+        for line in dateCandidates {
             let text = line.text
             let ocr = Double(line.confidence)
-            let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+            let ns = text as NSString
+            let fullRange = NSRange(location: 0, length: ns.length)
 
             if let regex = try? NSRegularExpression(pattern: fullPattern),
-               let match = regex.firstMatch(in: text, options: [], range: nsRange),
+               let match = regex.firstMatch(in: text, options: [], range: fullRange),
                match.numberOfRanges >= 4,
-               let y = Int(text[Range(match.range(at: 1), in: text)!]),
-               let mo = Int(text[Range(match.range(at: 2), in: text)!]),
-               let d = Int(text[Range(match.range(at: 3), in: text)!]) {
-                var comps = DateComponents()
-                comps.calendar = calendar
-                comps.timeZone = calendar.timeZone
-                comps.year = y
-                comps.month = mo
-                comps.day = d
-                if match.numberOfRanges > 4, let hRange = Range(match.range(at: 4), in: text),
-                   let minRange = Range(match.range(at: 5), in: text),
-                   let h = Int(text[hRange]), let mi = Int(text[minRange]) {
-                    comps.hour = h
-                    comps.minute = mi
-                    if match.numberOfRanges > 6, let sRange = Range(match.range(at: 6), in: text),
-                       let s = Int(text[sRange]) {
-                        comps.second = s
+               let y = Int(ns.substring(with: match.range(at: 1))),
+               let mo = Int(ns.substring(with: match.range(at: 2))),
+               let d = Int(ns.substring(with: match.range(at: 3))) {
+                var hour: Int?
+                var minute: Int?
+                var second: Int?
+                if match.numberOfRanges > 5, match.range(at: 4).location != NSNotFound, match.range(at: 5).location != NSNotFound {
+                    hour = Int(ns.substring(with: match.range(at: 4)))
+                    minute = Int(ns.substring(with: match.range(at: 5)))
+                    if match.numberOfRanges > 6, match.range(at: 6).location != NSNotFound {
+                        second = Int(ns.substring(with: match.range(at: 6)))
                     }
-                } else {
-                    comps.hour = 12
                 }
-                if let date = calendar.date(from: comps) {
-                    let score = min(1.0, 0.82 + 0.18 * ocr)
-                    if best == nil || score > best!.score { best = (date, score) }
-                    continue
+                let score = min(1.0, 0.82 + 0.18 * ocr)
+                if fullDateComponents == nil || score > fullDateComponents!.score {
+                    fullDateComponents = (y, mo, d, hour, minute, second, score, line)
                 }
-            }
-
-            if let regex = try? NSRegularExpression(pattern: relativePattern),
-               let match = regex.firstMatch(in: text, options: [], range: nsRange),
-               let dayToken = Range(match.range(at: 1), in: text),
-               let hRange = Range(match.range(at: 2), in: text),
-               let mRange = Range(match.range(at: 3), in: text),
-               let h = Int(text[hRange]), let mi = Int(text[mRange]) {
-                let token = String(text[dayToken])
-                let offset = (token == "昨天" || token == "昨日") ? -1 : 0
-                guard let baseDay = calendar.date(byAdding: .day, value: offset, to: captureDate),
-                      let date = setTime(hour: h, minute: mi, second: nil, on: baseDay, calendar: calendar) else { continue }
-                let score = min(1.0, 0.72 + 0.18 * ocr)
-                if best == nil || score > best!.score { best = (date, score) }
                 continue
             }
 
-            if let regex = try? NSRegularExpression(pattern: timePattern),
-               let match = regex.firstMatch(in: text, options: [], range: nsRange),
-               let hRange = Range(match.range(at: 1), in: text),
-               let mRange = Range(match.range(at: 2), in: text),
-               let h = Int(text[hRange]), let mi = Int(text[mRange]) {
+            if let regex = try? NSRegularExpression(pattern: relativePattern),
+               let match = regex.firstMatch(in: text, options: [], range: fullRange),
+               match.numberOfRanges >= 4 {
+                let token = ns.substring(with: match.range(at: 1))
+                let offset = (token == "昨天" || token == "昨日") ? -1 : 0
+                guard let h = Int(ns.substring(with: match.range(at: 2))),
+                      let mi = Int(ns.substring(with: match.range(at: 3))),
+                      let baseDay = calendar.date(byAdding: .day, value: offset, to: captureDate),
+                      let date = setTime(hour: h, minute: mi, second: nil, on: baseDay, calendar: calendar) else { continue }
+                let score = min(1.0, 0.72 + 0.18 * ocr)
+                if best == nil || score > best!.score { best = (date, score) }
+            }
+        }
+
+        if let full = fullDateComponents {
+            var hour = full.hour
+            var minute = full.minute
+            var second = full.second
+            // 日期与时间分列（如学校食堂账单）：合并与日期行垂直距离最近的独立时间行。
+            if hour == nil {
+                let timeLine = nearestTimeLine(to: full.line, in: dateCandidates, regexPattern: timePattern)
+                if let timeLine, let parsed = parseTimeLine(timeLine, pattern: timePattern) {
+                    hour = parsed.hour
+                    minute = parsed.minute
+                    second = parsed.second
+                }
+            }
+            var comps = DateComponents()
+            comps.calendar = calendar
+            comps.timeZone = calendar.timeZone
+            comps.year = full.year
+            comps.month = full.month
+            comps.day = full.day
+            comps.hour = hour ?? 12
+            comps.minute = minute ?? 0
+            comps.second = second ?? 0
+            if let date = calendar.date(from: comps) {
+                let score = hour == nil ? full.score : min(1.0, full.score + 0.04)
+                if best == nil || score > best!.score { best = (date, score) }
+            }
+        }
+
+        // 只有时间行（支付成功页常见 HH:mm）才作为弱时间证据，且排除状态栏/预计送达。
+        if best == nil {
+            for line in dateCandidates {
+                let box = line.boundingBox
+                if box.midY > 0.94 { continue }
+                guard let parsed = parseTimeLine(line, pattern: timePattern) else { continue }
                 var baseDay = calendar.startOfDay(for: captureDate)
-                if let candidate = setTime(hour: h, minute: mi, second: nil, on: baseDay, calendar: calendar),
+                if let candidate = setTime(hour: parsed.hour, minute: parsed.minute, second: parsed.second, on: baseDay, calendar: calendar),
                    candidate.timeIntervalSince(captureDate) > 7200,
                    let previous = calendar.date(byAdding: .day, value: -1, to: baseDay) {
                     baseDay = previous
                 }
-                guard let date = setTime(hour: h, minute: mi, second: nil, on: baseDay, calendar: calendar) else { continue }
-                let score = min(0.79, 0.55 + 0.20 * ocr)
+                guard let date = setTime(hour: parsed.hour, minute: parsed.minute, second: parsed.second, on: baseDay, calendar: calendar) else { continue }
+                let score = min(0.79, 0.55 + 0.20 * Double(line.confidence))
                 if best == nil || score > best!.score { best = (date, score) }
             }
         }
         guard let best else { return (nil, 0) }
         return (best.date, best.score)
+    }
+
+    private static func nearestTimeLine(to dateLine: OCRLine, in lines: [OCRLine], regexPattern: String) -> OCRLine? {
+        guard let regex = try? NSRegularExpression(pattern: regexPattern) else { return nil }
+        let anchor = dateLine.boundingBox
+        var best: (line: OCRLine, distance: CGFloat)?
+        for line in lines {
+            if line.text == dateLine.text && abs(line.boundingBox.midY - anchor.midY) < 0.001 { continue }
+            let ns = line.text as NSString
+            guard regex.firstMatch(in: line.text, options: [], range: NSRange(location: 0, length: ns.length)) != nil else { continue }
+            let box = line.boundingBox
+            let vertical = abs(box.midY - anchor.midY)
+            // 同一行（时间在日期右侧）或紧邻下一行（垂直差很小）
+            guard vertical <= 0.06 else { continue }
+            let distance = vertical + (box.midX < anchor.midX ? 0.02 : 0)
+            if best == nil || distance < best!.distance {
+                best = (line, distance)
+            }
+        }
+        return best?.line
+    }
+
+    private static func parseTimeLine(_ line: OCRLine, pattern: String) -> (hour: Int, minute: Int, second: Int?)? {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let ns = line.text as NSString
+        guard let match = regex.firstMatch(in: line.text, options: [], range: NSRange(location: 0, length: ns.length)),
+              match.numberOfRanges >= 3,
+              let hour = Int(ns.substring(with: match.range(at: 1))),
+              let minute = Int(ns.substring(with: match.range(at: 2))),
+              (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        var second: Int?
+        if match.numberOfRanges > 3, match.range(at: 3).location != NSNotFound {
+            second = Int(ns.substring(with: match.range(at: 3)))
+        }
+        return (hour, minute, second)
     }
 
     private static func setTime(hour: Int, minute: Int, second: Int?, on day: Date, calendar: Calendar) -> Date? {
@@ -372,68 +517,6 @@ enum TransactionParser {
         comps.minute = minute
         comps.second = second ?? 0
         return calendar.date(from: comps)
-    }
-
-    // MARK: - 商户
-
-    private static let merchantPattern = "(?:商户名称|收款商户|商家名称|收款方|收款人|付款对象|付款给|转账给|商户|商家|Merchant|Payee)\\s*[:：]?\\s*(.+)"
-
-    private static func detectMerchant(lines: [OCRLine], platform: String?) -> (merchant: String?, score: Double, product: String?) {
-        var extracted: (merchant: String, score: Double)?
-        for line in lines {
-            guard let regex = try? NSRegularExpression(pattern: merchantPattern, options: [.caseInsensitive]) else { continue }
-            let nsRange = NSRange(line.text.startIndex..<line.text.endIndex, in: line.text)
-            guard let match = regex.firstMatch(in: line.text, options: [], range: nsRange),
-                  let valueRange = Range(match.range(at: 1), in: line.text) else { continue }
-            let raw = cleanMerchant(String(line.text[valueRange]))
-            guard isValidMerchant(raw) else { continue }
-            let score = min(1.0, 0.75 + 0.20 * Double(line.confidence))
-            if extracted == nil || score > extracted!.score { extracted = (raw, score) }
-        }
-
-        let match = MerchantRecognitionService.match(
-            lines: lines,
-            extractedMerchant: extracted?.merchant,
-            platform: platform,
-            customRules: []
-        )
-
-        if !match.canonicalName.isEmpty, isValidMerchant(match.canonicalName) {
-            let score = extracted != nil ? max(match.score, extracted!.score) : match.score
-            return (match.canonicalName, score, match.productText)
-        }
-
-        // 无标签兜底：只给低分，按规则进入待核实，绝不臆造商户
-        var fallback: (merchant: String, score: Double)?
-        for line in lines {
-            let candidate = cleanMerchant(line.text)
-            guard isValidMerchant(candidate), candidate.count <= 20 else { continue }
-            if candidate.contains("成功") || candidate.contains("金额") || candidate.contains("支付") || candidate.contains("退款") { continue }
-            let noiseHits = candidate.filter { labelNoise.contains(String($0)) }.count
-            if noiseHits > 0 { continue }
-            let score = min(0.59, 0.45 + 0.12 * Double(line.confidence))
-            if fallback == nil || score > fallback!.score { fallback = (candidate, score) }
-        }
-        return (fallback?.merchant, fallback?.score ?? 0, match.productText)
-    }
-
-    private static func cleanMerchant(_ raw: String) -> String {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        text = text.trimmingCharacters(in: CharacterSet(charactersIn: ":：·•-—|"))
-        for separator in ["  ", "\t"] {
-            text = text.replacingOccurrences(of: separator, with: " ")
-        }
-        return String(text.prefix(40)).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func isValidMerchant(_ value: String) -> Bool {
-        guard value.count >= 2, value.count <= 40 else { return false }
-        let letters = value.range(of: "[\\p{Han}A-Za-z0-9]", options: .regularExpression)
-        guard letters != nil else { return false }
-        let digitsOnly = value.range(of: "^[0-9.¥￥,\\s]+$", options: .regularExpression) != nil
-        if digitsOnly { return false }
-        if value.contains("支付成功") || value.contains("付款成功") || value.contains("交易成功") { return false }
-        return true
     }
 
     // MARK: - 平台 / 支付方式 / 单号 / 备注
@@ -449,6 +532,12 @@ enum TransactionParser {
                 return entry.name
             }
         }
+        // 美团外卖订单详情页通常不出现“美团外卖”文字，但「预计送达 + 商家已接单 + 骑手」是明确页面结构特征。
+        let compacted = text.replacingOccurrences(of: " ", with: "")
+        let hasRider = compacted.contains("骑手") || compacted.contains("配送站") || compacted.contains("商家已接单")
+        let hasDelivery = compacted.contains("预计送达") || compacted.contains("配送时间") || compacted.contains("申请售后") || compacted.contains("联系商家")
+        if hasRider && hasDelivery { return "美团外卖" }
+
         if text.contains("微信支付") || text.contains("微信") { return "微信支付" }
         if text.contains("支付宝") || text.contains("蚂蚁集团") { return "支付宝" }
         if text.contains("云闪付") || text.contains("银联") { return "云闪付" }
@@ -458,6 +547,16 @@ enum TransactionParser {
     }
 
     private static func detectPaymentMethod(lines: [OCRLine]) -> String? {
+        let compactedLines = lines.map { $0.text.replacingOccurrences(of: " ", with: "") }
+        for text in compactedLines {
+            if text.contains("卡账户") && text.contains("扫码支付") { return "卡账户 · 扫码支付" }
+        }
+        for text in compactedLines {
+            if text.contains("扫码支付") { return "扫码支付" }
+        }
+        for text in compactedLines {
+            if text.contains("卡账户") { return "卡账户" }
+        }
         for line in lines {
             for keyword in paymentMethodKeywords where line.text.contains(keyword) {
                 return keyword
@@ -470,26 +569,31 @@ enum TransactionParser {
         let pattern = "(?:交易单号|订单号|订单编号|交易流水号|流水号|交易号|退款单号)\\s*[:：]?\\s*([A-Za-z0-9_-]{12,})"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         for line in lines {
-            let nsRange = NSRange(line.text.startIndex..<line.text.endIndex, in: line.text)
-            if let match = regex.firstMatch(in: line.text, options: [], range: nsRange),
-               let valueRange = Range(match.range(at: 1), in: line.text) {
-                return String(line.text[valueRange])
+            let ns = line.text as NSString
+            if let match = regex.firstMatch(in: line.text, options: [], range: NSRange(location: 0, length: ns.length)),
+               match.numberOfRanges >= 2 {
+                return ns.substring(with: match.range(at: 1))
             }
         }
         return nil
     }
 
     private static func detectRemark(lines: [OCRLine]) -> String? {
-        let pattern = "(?:备注|商品说明|商品名称|订单说明|转账说明|商品)\\s*[:：]?\\s*(.+)"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        for line in lines {
-            let nsRange = NSRange(line.text.startIndex..<line.text.endIndex, in: line.text)
-            if let match = regex.firstMatch(in: line.text, options: [], range: nsRange),
-               let valueRange = Range(match.range(at: 1), in: line.text) {
-                let value = String(line.text[valueRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !value.isEmpty { return String(value.prefix(80)) }
+        let pattern = "(?:备注|商品说明|商品名称|订单说明|转账说明)\\s*[:：]\\s*(.+)"
+        if let regex = try? NSRegularExpression(pattern: pattern) {
+            for line in lines {
+                let ns = line.text as NSString
+                if let match = regex.firstMatch(in: line.text, options: [], range: NSRange(location: 0, length: ns.length)),
+                   match.numberOfRanges >= 2 {
+                    let value = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !value.isEmpty { return String(value.prefix(80)) }
+                }
             }
         }
+        let compacted = lines.map { $0.text.replacingOccurrences(of: " ", with: "") }.joined()
+        let takeoutContext = compacted.contains("预计送达") || compacted.contains("骑手") || compacted.contains("商家已接单")
+            || compacted.contains("外卖")
+        if takeoutContext { return "外卖订单" }
         return nil
     }
 }

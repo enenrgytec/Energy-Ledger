@@ -276,17 +276,107 @@ def run_checks(root):
     check("2.0 direction strips income label noise",
           "incomeEvidenceText" in direction and "收款(?:方|商户" in direction,
           "收款方/收款商户 must not be income evidence")
-    check("2.0 unknown direction saved as needsReview, never income",
-          "case needsReview(Transaction)" in tx_service
-          and "verificationStatus: needsVerification ? .needsReview : .confirmed" in tx_service
-          and "(resolvedType == .expense || resolvedType == .income)" in tx_service
-          and "case unknown" in direction,
-          "needsReview lane")
-    # 更严格：解析器遇到 unknown 必须阻断自动入账
+    check("2.2 valid amount auto-posts without verification gate",
+          "let autoPosted = hasValidAmount && !isPendingPayment" in tx_service
+          and "verificationStatus: autoPosted ? .confirmed : .needsReview" in tx_service
+          and "let resolvedType: TransactionType = rawType == .unknown && effectiveAmount != nil ? .expense : rawType" in tx_service
+          and 'let resolvedMerchant = parsed.merchant ?? "未知商户"' in tx_service
+          and "NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)" in tx_service
+          and "enum ImportOutcome" in tx_service and "case needsReview(Transaction)" in tx_service,
+          "amount-valid auto post; unknown direction defaults to expense; needsReview only for missing amount / pending")
     parser_src = src("Services/TransactionParser.swift")
-    check("2.0 parser blocks auto-post on unknown direction",
-          "direction" in parser_src and "unknown" in parser_src and "needsReview" in (parser_src + tx_service),
-          "unknown direction must require review")
+    check("2.2 parser autoPostable only requires a valid amount (no confidence/merchant gate)",
+          "let autoPostable = amountResult.value != nil" in parser_src
+          and "&& statusResult.status != .failed" in parser_src
+          and "&& statusResult.status != .pending" in parser_src
+          and "&& page != .pendingPayment" in parser_src
+          and "&& page != .failure" in parser_src
+          and 'warnings.append("综合识别可信度不足，仍按有效金额入账")' in parser_src
+          and "blocking.append(\"未识别到有效金额\")" in parser_src,
+          "only valid amount + not failed/pending page gates auto post")
+    merchant_extract = src("Services/MerchantExtractionService.swift")
+    check("2.2 merchant extraction uses OCR coordinates and page structure",
+          all(token in merchant_extract for token in [
+              "boundingBox", "static func sortedTopToBottom", "sectionLines", "sameRowMerchant",
+              "inlineMerchant", "static let statusBlacklist", "explicitLabeledMerchant",
+              "static func extract(", "MerchantExtractionResult"])
+          and "MerchantExtractionService.extract(" in parser_src,
+          "coordinate-aware merchant extraction with priority ladder")
+    required_blacklist = ["处理中", "支付中", "支付成功", "商家已接单", "骑手正在赶往商家", "骑手已取货",
+                          "配送中", "预计送达", "订单已完成", "退款处理中", "联系商家", "联系骑手",
+                          "申请售后", "订单详情", "更多", "分享"]
+    check("2.2 status blacklist words can never become merchants",
+          all(f'"{w}"' in merchant_extract for w in required_blacklist)
+          and "static let statusBlacklist: [String] = [" in merchant_extract,
+          "specified status/action words blacklisted")
+    check("2.2 natural day/week/month/year intervals use Calendar half-open ranges",
+          all(token in finance for token in [
+              "static func dayInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval",
+              "static func weekInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval",
+              "let daysFromMonday = (weekday + 5) % 7",
+              "static func monthInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval",
+              "static func yearInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval",
+              "static func closedRange(_ interval: DateInterval) -> ClosedRange<Date>",
+              "averageMonthlyExpense: roundCurrency(totalExpense / Decimal(months))"])
+          and "static func weekRange(for date: Date = Date(), calendar: Calendar = .current) -> ClosedRange<Date>" in finance,
+          "natural period intervals in FinanceCalculationService")
+    stats_src = src("Services/StatisticsService.swift")
+    check("2.2 statistics chart buckets follow natural periods (1 / 7 / monthDays / 12)",
+          all(token in stats_src for token in [
+              "drilldownTitle", "return (0..<7).map { offset in",
+              "let dayCount = calendar.range(of: .day, in: .month, for: interval.start)?.count ?? 30",
+              "return (0..<12).map { offset in",
+              "let interval = FinanceCalculationService.dayInterval(for: anchor, calendar: calendar)"])
+          and "range(for period: StatisticsPeriod" in stats_src,
+          "day=1, week=7, month=real days, year=12")
+    stats_view = src("Views/Statistics/StatisticsView.swift")
+    check("2.2 chart single-tap drilldown (SpatialTapGesture) with no long-press/chartXSelection",
+          all(token in stats_view for token in ["chartOverlay", "SpatialTapGesture()", ".gesture(", "handleTrendTap", "CategoryDonutChart"])
+          and "chartXSelection" not in stats_view and "onLongPressGesture" not in stats_view,
+          "single tap selects date point / category")
+    tx_vm = src("ViewModels/TransactionViewModel.swift")
+    tx_view = src("Views/Transactions/TransactionsView.swift")
+    check("2.2 transactions page daily summary reads real database with unified rules",
+          all(token in tx_vm for token in [
+              "FinanceCalculationService.dayRange(for: summaryDate, calendar: calendar)",
+              "dayExpense = daySummary.totalExpense", "dayIncome = daySummary.totalIncome",
+              "dayNet = daySummary.net", "func handleDayChanged()", "func stepSummaryDay(by delta: Int)"])
+          and all(token in tx_view for token in ["dailySummaryCard", ".ledgerTransactionsDidChange", "NSCalendarDayChanged"]),
+          "daily summary follows selected day and midnight changes")
+    manifest_path = os.path.join(root, "Tests", "Fixtures", "manifest.json")
+    try:
+        fixture_list = json.load(open(manifest_path, encoding="utf-8"))
+    except Exception:
+        fixture_list = []
+    fixture_files = {item.get("file"): item for item in fixture_list if isinstance(item, dict)}
+    real_ok = True
+    for name, magic, merchant_kw in [("meituan_order.png", b"\x89PNG\r\n\x1a\n", "花小小新疆炒米粉"),
+                                     ("school_canteen.jpg", b"\xff\xd8\xff", "学一食堂二层15")]:
+        item = fixture_files.get(name, {})
+        image_path = os.path.join(root, "Tests", "Fixtures", name)
+        if not (os.path.isfile(image_path) and open(image_path, "rb").read(len(magic)) == magic
+                and merchant_kw in item.get("expectedMerchantContains", "")
+                and item.get("expectedAutoPostable") is True
+                and item.get("expectedCategory") == "餐饮美食"):
+            real_ok = False
+    check("2.2 real screenshot fixtures wired into OCR manifest", real_ok,
+          "meituan_order.png / school_canteen.jpg with expected merchant, category and auto post")
+    v22_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV22Tests.swift")
+    required_tests = ["testMeituanOrderDetailPicksStoreNameAndNeverStatusWords",
+                      "testSchoolCanteenListPicksTopRecordAndNeverTreatsNameDigitsAsAmount",
+                      "testSpecifiedStatusBlacklistWordsAreNeverValidMerchants",
+                      "testValidAmountAutoPostsWithoutVerificationGateAndPersistsToDatabase",
+                      "testNaturalPeriodIntervalsRespectCalendarBoundaries",
+                      "testStatisticsServiceUsesNaturalPeriodsForSummaryAndChartPoints",
+                      "testTransactionDailySummaryUsesRealDatabaseAndUnifiedFinanceRules",
+                      "testStatisticsViewModelSingleTapDrilldownAndClassification"]
+    v22_text = open(v22_tests, encoding="utf-8").read() if os.path.isfile(v22_tests) else ""
+    ocr_test_path = os.path.join(root, "Tests", "EnergyLedgerTests", "OCRIntegrationTests.swift")
+    ocr_test_text = open(ocr_test_path, encoding="utf-8").read() if os.path.isfile(ocr_test_path) else ""
+    check("2.2 new test suite covers merchant/auto-post/periods/tap/daily-summary",
+          all(f"func {name}" in v22_text for name in required_tests)
+          and all(token in ocr_test_text for token in ["expectedMerchantExcludes", "expectedAutoPostable", "TransactionService.process(lines: lines"]),
+          "BookkeepingV22Tests + OCRIntegrationTests end-to-end assertions")
     check("2.0 expense fallback never falls into income category",
           'default: fallbackName = "其他支出"' in category and 'case .income: fallbackName = "其他收入"' in category
           and 'name == "退款收入"' in category,
@@ -376,6 +466,36 @@ def self_test():
          "2.0 unified finance service drives dashboard/budget/statistics"),
         ("xlsx fixture deleted", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "xlsx", "wechat_bill.xlsx")),
          "2.0 xlsx fixtures present"),
+        # ===== 2.2 反面探针 =====
+        ("verification gate restored", lambda r: _replace(r, f"{APP}/Services/TransactionService.swift",
+            "verificationStatus: autoPosted ? .confirmed : .needsReview", "verificationStatus: .needsReview"),
+         "2.2 valid amount auto-posts without verification gate"),
+        ("parser confidence gate restored", lambda r: _replace(r, f"{APP}/Services/TransactionParser.swift",
+            "let autoPostable = amountResult.value != nil", "let autoPostable = false && amountResult.value != nil"),
+         "2.2 parser autoPostable only requires a valid amount (no confidence/merchant gate)"),
+        ("coordinate sorting removed", lambda r: _replace(r, f"{APP}/Services/MerchantExtractionService.swift",
+            "static func sortedTopToBottom", "static func sortedLinearScan"),
+         "2.2 merchant extraction uses OCR coordinates and page structure"),
+        ("status blacklist word dropped", lambda r: _replace(r, f"{APP}/Services/MerchantExtractionService.swift",
+            '"商家已接单"', '"商家已接单X"'),
+         "2.2 status blacklist words can never become merchants"),
+        ("week start drifts off Monday", lambda r: _replace(r, f"{APP}/Services/FinanceCalculationService.swift",
+            "let daysFromMonday = (weekday + 5) % 7", "let daysFromMonday = weekday % 7"),
+         "2.2 natural day/week/month/year intervals use Calendar half-open ranges"),
+        ("week buckets back to 8 points", lambda r: _replace(r, f"{APP}/Services/StatisticsService.swift",
+            "return (0..<7).map { offset in", "return (0..<8).map { offset in"),
+         "2.2 statistics chart buckets follow natural periods (1 / 7 / monthDays / 12)"),
+        ("long press selection brought back", lambda r: _append(r, f"{APP}/Views/Statistics/StatisticsView.swift",
+            "\nprivate let v22ProbeSelection = chartXSelection\n"),
+         "2.2 chart single-tap drilldown (SpatialTapGesture) with no long-press/chartXSelection"),
+        ("daily summary falls back to month range", lambda r: _replace(r, f"{APP}/ViewModels/TransactionViewModel.swift",
+            "FinanceCalculationService.dayRange(for: summaryDate, calendar: calendar)",
+            "FinanceCalculationService.monthRange(for: summaryDate, calendar: calendar)"),
+         "2.2 transactions page daily summary reads real database with unified rules"),
+        ("real screenshot fixture removed", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "meituan_order.png")),
+         "2.2 real screenshot fixtures wired into OCR manifest"),
+        ("2.2 test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV22Tests.swift")),
+         "2.2 new test suite covers merchant/auto-post/periods/tap/daily-summary"),
     ]
     failed_probes = []
     for label, mutate, expected_check in probes:

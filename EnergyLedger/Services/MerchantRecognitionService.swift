@@ -70,7 +70,8 @@ enum MerchantRecognitionService {
     }
 
     private static func isNoiseValue(_ value: String) -> Bool {
-        let noise: Set<String> = ["详情", "查看", "更多", "订单", "支付", "完成", "成功"]
+        let noise: Set<String> = ["详情", "查看", "更多", "订单", "支付", "完成", "成功",
+                                  "费用", "明细", "信息", "清单", "说明", "名称", "金额", "合计", "优惠", "备注"]
         return noise.contains(value)
     }
 

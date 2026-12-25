@@ -22,7 +22,8 @@ struct TransactionDraft: Sendable {
 }
 
 /// 统一入账服务：草稿 → 分类归一化 → 去重 → 写入同一 SwiftData 数据库 → 预算提醒。
-/// 只要存在有效金额（> 0）就保存；金额无法识别时不伪造金额；方向不明时保存为待核实，绝不默认成收入。
+/// 只要存在有效金额（> 0）就自动保存为正常账单；金额无法识别时不伪造金额；
+/// 方向不明时按支出入账（绝不默认成收入），用户可随时编辑。
 enum TransactionIngestionService {
     @discardableResult
     static func ingest(
@@ -44,7 +45,8 @@ enum TransactionIngestionService {
                 outcomes.append(.ignored("未识别到有效金额，未生成账单"))
                 continue
             }
-            let type = draft.type
+            // 2.2：方向无法判断时使用合理默认方向（支出），绝不默认成收入；不阻止保存，不进入核实流程。
+            let type: TransactionType = draft.type == .unknown ? .expense : draft.type
             let merchant = draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? "未知商户"
                 : draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -101,11 +103,8 @@ enum TransactionIngestionService {
                 )
             }
 
-            let status: TransactionStatus = type == .refund ? .refunded : (type == .unknown ? .needsReview : .posted)
-            let needsReview = type == .unknown
-                || merchant == "未知商户"
-                || classification.source == "默认"
-                || classification.score < 0.5
+            // 2.2：只要金额有效，商户未知、分类兜底、置信度低都不再阻止保存，也不进入待核实。
+            let status: TransactionStatus = type == .refund ? .refunded : .posted
 
             let tx = Transaction(
                 amount: FinanceCalculationService.roundCurrency(amount),
@@ -119,13 +118,13 @@ enum TransactionIngestionService {
                 transactionIdentifier: draft.transactionIdentifier,
                 source: draft.sourceKind.transactionSource,
                 status: status,
-                isVerified: !needsReview,
+                isVerified: true,
                 hasAmount: true,
                 screenshotHash: draft.imageHash,
                 recognitionConfidence: draft.recognitionConfidence,
-                verificationStatus: needsReview ? .needsReview : .confirmed,
+                verificationStatus: .confirmed,
                 ocrSummary: draft.ocrSummary,
-                reviewReason: needsReview ? (type == .unknown ? "交易方向待核实" : "商户或分类待核实") : nil,
+                reviewReason: nil,
                 originalDescription: draft.originalDescription ?? draft.remark,
                 includeInIncomeExpense: draft.includeInIncomeExpense,
                 includeInBudget: draft.includeInBudget
@@ -133,7 +132,7 @@ enum TransactionIngestionService {
             context.insert(tx)
             existing.append(tx)
             insertedAny = true
-            outcomes.append(needsReview ? ImportOutcome.needsReview(tx) : ImportOutcome.posted(tx))
+            outcomes.append(.posted(tx))
         }
 
         if insertedAny {
@@ -141,6 +140,7 @@ enum TransactionIngestionService {
             if checkBudgetAlerts {
                 TransactionService.checkBudgetAlerts(context: context, now: now)
             }
+            NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
         }
         return outcomes
     }

@@ -19,9 +19,11 @@ struct ChartPoint: Identifiable {
     let label: String
     let expense: Double
     let income: Double
-    /// 该数据点覆盖的真实时间区间，用于点击图表后精确筛选账单。
+    /// 该数据点覆盖的真实时间区间（含首尾毫秒），用于单击图表后精确筛选账单。
     let start: Date
     let end: Date
+    /// 点击该数据点后账单明细页的标题（日/周=当天、月=当天、年=当月）。
+    let drilldownTitle: String
 }
 
 struct CategoryShare: Identifiable {
@@ -41,13 +43,17 @@ struct StatisticsSummary {
     let topCategory: CategoryShare?
     let maxSingleExpense: Transaction?
     let averageDailyExpense: Decimal
+    let averageMonthlyExpense: Decimal
     let transactionCount: Int
     let topMerchants: [FinanceMerchantStat]
     let topExpenseCategoryCount: Int
 }
 
-/// 统计门面：所有金额口径委托给 FinanceCalculationService，不再维护第二套计算逻辑。
+/// 统计门面：金额与日期区间全部委托给 FinanceCalculationService，不再维护第二套计算逻辑。
+/// 日 = 当天；周 = 自然周（周一至周日）；月 = 自然月；年 = 自然年。
 enum StatisticsService {
+    private static let weekdayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+
     static func isCounted(_ transaction: Transaction) -> Bool {
         FinanceCalculationService.isCounted(transaction)
     }
@@ -65,6 +71,7 @@ enum StatisticsService {
             topCategory: shares.first,
             maxSingleExpense: finance.maxSingleExpense,
             averageDailyExpense: finance.averageDailyExpense,
+            averageMonthlyExpense: finance.averageMonthlyExpense,
             transactionCount: finance.transactionCount,
             topMerchants: finance.topMerchants,
             topExpenseCategoryCount: finance.topExpenseCategoryCount
@@ -78,41 +85,60 @@ enum StatisticsService {
         }
     }
 
-    /// 统计周期对应的查询区间（含自定义范围）。
-    static func range(for period: StatisticsPeriod, end: Date = Date(), customRange: ClosedRange<Date>? = nil, calendar: Calendar = .current) -> ClosedRange<Date> {
+    // MARK: - 统计区间（自然日/自然周/自然月/自然年）
+
+    /// 返回所选周期与参考日期对应的自然统计区间（闭区间，末位为结束时刻前 1 毫秒）。
+    static func range(
+        for period: StatisticsPeriod,
+        anchor: Date = Date(),
+        customRange: ClosedRange<Date>? = nil,
+        calendar: Calendar = .current
+    ) -> ClosedRange<Date> {
         switch period {
         case .day:
-            let start = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -6, to: end) ?? end)
-            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
-            return start...endOfDay
+            return FinanceCalculationService.closedRange(FinanceCalculationService.dayInterval(for: anchor, calendar: calendar))
         case .week:
-            let start = calendar.date(byAdding: .weekOfYear, value: -7, to: calendar.startOfDay(for: end)) ?? end
-            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
-            return start...endOfDay
+            return FinanceCalculationService.closedRange(FinanceCalculationService.weekInterval(for: anchor, calendar: calendar))
         case .month:
-            let start = calendar.date(byAdding: .month, value: -5, to: calendar.startOfDay(for: end)) ?? end
-            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
-            return start...endOfDay
+            return FinanceCalculationService.closedRange(FinanceCalculationService.monthInterval(for: anchor, calendar: calendar))
         case .year:
-            let year = calendar.component(.year, from: end)
-            var comps = DateComponents()
-            comps.calendar = calendar
-            comps.timeZone = calendar.timeZone
-            comps.year = year - 4
-            comps.month = 1
-            comps.day = 1
-            let start = calendar.date(from: comps) ?? end
-            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
-            return start...endOfDay
+            return FinanceCalculationService.closedRange(FinanceCalculationService.yearInterval(for: anchor, calendar: calendar))
         case .custom:
             if let customRange, customRange.lowerBound <= customRange.upperBound {
                 return customRange
             }
-            let start = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: end)) ?? end
-            let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: end))?.addingTimeInterval(-0.001) ?? end
-            return start...endOfDay
+            return FinanceCalculationService.closedRange(FinanceCalculationService.dayInterval(for: anchor, calendar: calendar))
         }
     }
+
+    /// 兼容旧调用：end 作为参考日期。
+    static func range(for period: StatisticsPeriod, end: Date = Date(), customRange: ClosedRange<Date>? = nil, calendar: Calendar = .current) -> ClosedRange<Date> {
+        range(for: period, anchor: end, customRange: customRange, calendar: calendar)
+    }
+
+    static func rangeTitle(for period: StatisticsPeriod, anchor: Date = Date(), customRange: ClosedRange<Date>? = nil, calendar: Calendar = .current) -> String {
+        switch period {
+        case .day:
+            return "\(yearMonthDay(anchor, calendar: calendar))"
+        case .week:
+            let interval = FinanceCalculationService.weekInterval(for: anchor, calendar: calendar)
+            let start = interval.start
+            let end = interval.end.addingTimeInterval(-0.001)
+            return "\(monthDay(start, calendar: calendar)) - \(monthDay(end, calendar: calendar))"
+        case .month:
+            let comps = calendar.dateComponents([.year, .month], from: anchor)
+            return "\(comps.year ?? 0)年\(comps.month ?? 0)月"
+        case .year:
+            return "\(calendar.component(.year, from: anchor))年"
+        case .custom:
+            if let customRange {
+                return "\(monthDay(customRange.lowerBound, calendar: calendar)) - \(monthDay(customRange.upperBound, calendar: calendar))"
+            }
+            return yearMonthDay(anchor, calendar: calendar)
+        }
+    }
+
+    // MARK: - 图表数据点
 
     static func chartPoints(
         transactions: [Transaction],
@@ -121,53 +147,63 @@ enum StatisticsService {
         customRange: ClosedRange<Date>? = nil,
         calendar: Calendar = .current
     ) -> [ChartPoint] {
+        chartPoints(transactions: transactions, period: period, anchor: end, customRange: customRange, calendar: calendar)
+    }
+
+    static func chartPoints(
+        transactions: [Transaction],
+        period: StatisticsPeriod,
+        anchor: Date,
+        customRange: ClosedRange<Date>? = nil,
+        calendar: Calendar = .current
+    ) -> [ChartPoint] {
         let counted = transactions.filter(isCounted)
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "M/d"
 
         switch period {
         case .day:
-            let start = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -6, to: end) ?? end)
-            return (0..<7).map { offset in
-                let day = calendar.date(byAdding: .day, value: offset, to: start) ?? start
-                let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day
-                return point(for: day..<next, label: df.string(from: day), id: df.string(from: day), counted: counted)
-            }
+            let interval = FinanceCalculationService.dayInterval(for: anchor, calendar: calendar)
+            let title = "\(yearMonthDay(interval.start, calendar: calendar)) 账单"
+            return [point(for: interval.start..<interval.end, label: monthDay(interval.start, calendar: calendar), id: "d-\(isoDay(interval.start, calendar: calendar))", drilldownTitle: title, counted: counted)]
+
         case .week:
-            let thisWeek = calendar.dateInterval(of: .weekOfYear, for: end)?.start ?? calendar.startOfDay(for: end)
-            return (0..<8).map { offset in
-                let week = calendar.date(byAdding: .weekOfYear, value: offset - 7, to: thisWeek) ?? thisWeek
-                let next = calendar.date(byAdding: .weekOfYear, value: 1, to: week) ?? week
-                return point(for: week..<next, label: df.string(from: week), id: "w\(offset)", counted: counted)
+            let interval = FinanceCalculationService.weekInterval(for: anchor, calendar: calendar)
+            return (0..<7).map { offset in
+                let day = calendar.date(byAdding: .day, value: offset, to: interval.start) ?? interval.start
+                let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day
+                let title = "\(monthDay(day, calendar: calendar)) 账单"
+                return point(
+                    for: day..<next,
+                    label: weekdayNames[offset],
+                    id: "w-\(isoDay(day, calendar: calendar))",
+                    drilldownTitle: title,
+                    counted: counted
+                )
             }
+
         case .month:
-            let comps = calendar.dateComponents([.year, .month], from: end)
-            let thisMonth = calendar.date(from: comps) ?? end
-            return (0..<6).map { offset in
-                let month = calendar.date(byAdding: .month, value: offset - 5, to: thisMonth) ?? thisMonth
-                let next = calendar.date(byAdding: .month, value: 1, to: month) ?? month
-                return point(for: month..<next, label: "\(calendar.component(.month, from: month))月", id: "m\(offset)", counted: counted)
+            let interval = FinanceCalculationService.monthInterval(for: anchor, calendar: calendar)
+            let dayCount = calendar.range(of: .day, in: .month, for: interval.start)?.count ?? 30
+            return (0..<dayCount).map { offset in
+                let day = calendar.date(byAdding: .day, value: offset, to: interval.start) ?? interval.start
+                let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day
+                let dayNumber = calendar.component(.day, from: day)
+                let title = "\(monthDay(day, calendar: calendar)) 账单"
+                return point(for: day..<next, label: "\(dayNumber)", id: "m-\(isoDay(day, calendar: calendar))", drilldownTitle: title, counted: counted)
             }
+
         case .year:
-            let year = calendar.component(.year, from: end)
-            return (0..<5).map { offset in
-                let target = year - 4 + offset
-                var comps = DateComponents()
-                comps.calendar = calendar
-                comps.timeZone = calendar.timeZone
-                comps.year = target
-                comps.month = 1
-                comps.day = 1
-                guard let start = calendar.date(from: comps),
-                      let next = calendar.date(byAdding: .year, value: 1, to: start) else {
-                    return ChartPoint(id: "y\(offset)", label: "\(target)", expense: 0, income: 0,
-                                      start: .distantPast, end: .distantPast)
-                }
-                return point(for: start..<next, label: "\(target)", id: "y\(offset)", counted: counted)
+            let interval = FinanceCalculationService.yearInterval(for: anchor, calendar: calendar)
+            let year = calendar.component(.year, from: interval.start)
+            return (0..<12).map { offset in
+                let monthStart = calendar.date(byAdding: .month, value: offset, to: interval.start) ?? interval.start
+                let next = calendar.date(byAdding: .month, value: 1, to: monthStart) ?? monthStart
+                let month = calendar.component(.month, from: monthStart)
+                let title = "\(year)年\(month)月 账单"
+                return point(for: monthStart..<next, label: "\(month)月", id: "y-\(year)-\(month)", drilldownTitle: title, counted: counted)
             }
+
         case .custom:
-            let range = self.range(for: .custom, end: end, customRange: customRange, calendar: calendar)
+            let range = self.range(for: .custom, anchor: anchor, customRange: customRange, calendar: calendar)
             let days = FinanceCalculationService.inclusiveDayCount(in: range, calendar: calendar)
             let bucketDays = max(1, Int(ceil(Double(days) / 12.0)))
             var result: [ChartPoint] = []
@@ -175,7 +211,9 @@ enum StatisticsService {
             var index = 0
             while cursor <= range.upperBound, index < 24 {
                 guard let next = calendar.date(byAdding: .day, value: bucketDays, to: cursor) else { break }
-                result.append(point(for: cursor..<next, label: df.string(from: cursor), id: "c\(index)", counted: counted))
+                let bucketUpper = min(next.addingTimeInterval(-0.001), range.upperBound)
+                let title = "\(monthDay(cursor, calendar: calendar)) - \(monthDay(bucketUpper, calendar: calendar)) 账单"
+                result.append(point(for: cursor..<next, label: monthDay(cursor, calendar: calendar), id: "c-\(index)", drilldownTitle: title, counted: counted))
                 cursor = next
                 index += 1
             }
@@ -183,7 +221,7 @@ enum StatisticsService {
         }
     }
 
-    private static func point(for range: Range<Date>, label: String, id: String, counted: [Transaction]) -> ChartPoint {
+    private static func point(for range: Range<Date>, label: String, id: String, drilldownTitle: String, counted: [Transaction]) -> ChartPoint {
         var expense: Decimal = 0
         var income: Decimal = 0
         for t in counted where range.contains(t.transactionDate) {
@@ -200,8 +238,26 @@ enum StatisticsService {
             expense: max(0, NSDecimalNumber(decimal: expense).doubleValue),
             income: NSDecimalNumber(decimal: income).doubleValue,
             start: range.lowerBound,
-            end: range.upperBound.addingTimeInterval(-0.001)
+            end: range.upperBound.addingTimeInterval(-0.001),
+            drilldownTitle: drilldownTitle
         )
+    }
+
+    // MARK: - 文本辅助
+
+    private static func isoDay(_ date: Date, calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    private static func monthDay(_ date: Date, calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.month, .day], from: date)
+        return "\(c.month ?? 0)月\(c.day ?? 0)日"
+    }
+
+    private static func yearMonthDay(_ date: Date, calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(c.year ?? 0)年\(c.month ?? 0)月\(c.day ?? 0)日"
     }
 
     /// 某个自然日的有效支出（用于消费日历）。

@@ -37,6 +37,16 @@ enum AppTheme {
         }
     }
 
+    static func color(hex: String) -> Color {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        let value = UInt64(cleaned, radix: 16) ?? 0x0A84FF
+        return Color(
+            red: Double((value >> 16) & 0xFF) / 255.0,
+            green: Double((value >> 8) & 0xFF) / 255.0,
+            blue: Double(value & 0xFF) / 255.0
+        )
+    }
+
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
             uiColor(traits.userInterfaceStyle == .dark ? dark : light)

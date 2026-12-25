@@ -2,8 +2,8 @@ import XCTest
 import SwiftData
 @testable import EnergyLedger
 
-/// 2.0 方向识别、商户识别与 OCR 整链路测试。
-/// 重点回归：消费绝不能被识别成「其他收入」；不确定结果必须保存为待核实。
+/// 2.0 方向识别、商户识别与 OCR 整链路测试（2.2 规则已更新）。
+/// 重点回归：消费绝不能被识别成「其他收入」；有效金额一律自动入账，不进入待核实；缺失金额绝不伪造。
 final class DirectionAndMerchantTests: XCTestCase {
     private var calendar: Calendar { TestFixtures.fixedCalendar }
 
@@ -193,17 +193,21 @@ final class DirectionAndMerchantTests: XCTestCase {
         XCTAssertNotEqual(category?.name, "其他收入")
     }
 
-    func testProcessUnknownDirectionSavesNeedsReviewNotIncome() throws {
+    func testProcessUnknownDirectionAutoPostsAsExpenseNeverIncome() throws {
+        // 2.2：只有金额、没有方向/商户证据时，按合理默认方向（支出）直接入账，不再进入待核实，绝不默认成收入。
         let context = try makeContext()
         let lines: [OCRLine] = [TestFixtures.line("¥20.00", y: 0.60, height: 0.045)]
         let outcome = try TransactionService.process(lines: lines, now: TestFixtures.captureDate, context: context)
-        guard case .needsReview(let tx) = outcome else {
-            return XCTFail("方向不明必须保存待核实，实际: \(outcome.summary)")
+        guard case .posted(let tx) = outcome else {
+            return XCTFail("有效金额应直接入账，实际: \(outcome.summary)")
         }
-        XCTAssertEqual(tx.type, .unknown)
-        XCTAssertEqual(tx.verificationStatus, .needsReview)
+        XCTAssertEqual(tx.type, .expense, "方向不明默认支出，绝不默认收入")
+        XCTAssertEqual(tx.status, .posted)
+        XCTAssertEqual(tx.verificationStatus, .confirmed)
+        XCTAssertEqual(tx.amount, Decimal(string: "20.00"))
         XCTAssertTrue(tx.hasAmount)
-        XCTAssertFalse(tx.isCountedForFinance, "待核实方向不应参与预算/统计")
+        XCTAssertTrue(tx.isCountedForFinance, "默认支出应直接计入统计/预算，用户可随时自行修改")
+        XCTAssertNil(tx.reviewReason)
         let categories = CategoryRepository.fetchAll(in: context)
         let category = categories.first { $0.id == tx.categoryID }
         XCTAssertEqual(category?.name, "其他支出")
@@ -238,12 +242,16 @@ final class DirectionAndMerchantTests: XCTestCase {
     func testProcessRefundSavesAsRefundNotIncome() throws {
         let context = try makeContext()
         let outcome = try TransactionService.process(lines: TestFixtures.refundPage, now: TestFixtures.captureDate, context: context)
-        guard case .needsReview(let tx) = outcome else {
-            return XCTFail("退款需人工确认，实际: \(outcome.summary)")
+        guard case .posted(let tx) = outcome else {
+            return XCTFail("退款金额有效应直接入账（退款类型），实际: \(outcome.summary)")
         }
         XCTAssertEqual(tx.type, .refund)
         XCTAssertEqual(tx.status, .refunded)
+        XCTAssertEqual(tx.verificationStatus, .confirmed)
+        XCTAssertNotEqual(tx.type, .income)
         let categories = CategoryRepository.fetchAll(in: context)
         XCTAssertEqual(categories.first { $0.id == tx.categoryID }?.name, "退款收入")
+        XCTAssertEqual(FinanceCalculationService.incomeTotal(in: .distantPast...Date.distantFuture, transactions: [tx]), 0,
+                       "退款不得计入收入")
     }
 }

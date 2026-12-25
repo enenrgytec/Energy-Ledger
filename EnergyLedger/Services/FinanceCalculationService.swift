@@ -40,6 +40,8 @@ struct FinanceSummary {
     let refundTotal: Decimal
     let transactionCount: Int
     let averageDailyExpense: Decimal
+    /// 年统计使用的月均消费（区间覆盖的月份数，年区间为 12）。
+    let averageMonthlyExpense: Decimal
     let maxSingleExpense: Transaction?
     let topCategory: FinanceCategoryStat?
     let categoryStats: [FinanceCategoryStat]
@@ -172,7 +174,52 @@ enum FinanceCalculationService {
         return result
     }
 
-    // MARK: - 区间与日历
+    // MARK: - 区间与日历（统一 Calendar + 本地时区，半开区间 [start, end)）
+
+    /// 自然日：[当天 00:00:00, 次日 00:00:00)
+    static func dayInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval {
+        let start = calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return DateInterval(start: start, end: end)
+    }
+
+    /// 自然周：周一 00:00:00 至下周一 00:00:00，不依赖系统区域设置的 firstWeekday。
+    static func weekInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval {
+        let startOfDay = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: startOfDay) // 1=周日, 2=周一, ... 7=周六
+        let daysFromMonday = (weekday + 5) % 7
+        let start = calendar.date(byAdding: .day, value: -daysFromMonday, to: startOfDay) ?? startOfDay
+        let end = calendar.date(byAdding: .day, value: 7, to: start) ?? start.addingTimeInterval(7 * 86_400)
+        return DateInterval(start: start, end: end)
+    }
+
+    /// 自然月：[当月 1 日 00:00:00, 下月 1 日 00:00:00)
+    static func monthInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval {
+        let comps = calendar.dateComponents([.year, .month], from: date)
+        let start = calendar.date(from: comps) ?? calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .month, value: 1, to: start) ?? start.addingTimeInterval(31 * 86_400)
+        return DateInterval(start: start, end: end)
+    }
+
+    /// 自然年：[当年 1 月 1 日 00:00:00, 次年 1 月 1 日 00:00:00)
+    static func yearInterval(for date: Date = Date(), calendar: Calendar = .current) -> DateInterval {
+        let year = calendar.component(.year, from: date)
+        var comps = DateComponents()
+        comps.calendar = calendar
+        comps.timeZone = calendar.timeZone
+        comps.year = year
+        comps.month = 1
+        comps.day = 1
+        let start = calendar.date(from: comps) ?? calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .year, value: 1, to: start) ?? start.addingTimeInterval(365 * 86_400)
+        return DateInterval(start: start, end: end)
+    }
+
+    /// 将半开区间转为财务汇总使用的闭区间：upperBound = 结束时刻前 1 毫秒，严格排除次日/下月/次年 00:00:00。
+    static func closedRange(_ interval: DateInterval) -> ClosedRange<Date> {
+        let upper = max(interval.start, interval.end.addingTimeInterval(-0.001))
+        return interval.start...upper
+    }
 
     static func monthRange(year: Int, month: Int, calendar: Calendar = .current) -> ClosedRange<Date> {
         var comps = DateComponents()
@@ -182,20 +229,23 @@ enum FinanceCalculationService {
         comps.month = month
         comps.day = 1
         let start = calendar.date(from: comps) ?? calendar.startOfDay(for: Date())
-        let interval = calendar.dateInterval(of: .month, for: start)
-        let end = interval?.end.addingTimeInterval(-0.001) ?? start.addingTimeInterval(30 * 86400)
-        return start...end
+        return closedRange(monthInterval(for: start, calendar: calendar))
     }
 
     static func monthRange(for date: Date = Date(), calendar: Calendar = .current) -> ClosedRange<Date> {
-        let comps = calendar.dateComponents([.year, .month], from: date)
-        return monthRange(year: comps.year ?? 2026, month: comps.month ?? 1, calendar: calendar)
+        closedRange(monthInterval(for: date, calendar: calendar))
     }
 
     static func dayRange(for date: Date = Date(), calendar: Calendar = .current) -> ClosedRange<Date> {
-        let start = calendar.startOfDay(for: date)
-        let end = calendar.date(byAdding: .day, value: 1, to: start)?.addingTimeInterval(-0.001) ?? date
-        return start...end
+        closedRange(dayInterval(for: date, calendar: calendar))
+    }
+
+    static func weekRange(for date: Date = Date(), calendar: Calendar = .current) -> ClosedRange<Date> {
+        closedRange(weekInterval(for: date, calendar: calendar))
+    }
+
+    static func yearRange(for date: Date = Date(), calendar: Calendar = .current) -> ClosedRange<Date> {
+        closedRange(yearInterval(for: date, calendar: calendar))
     }
 
     static func daysInMonth(year: Int, month: Int, calendar: Calendar = .current) -> Int {
@@ -278,6 +328,7 @@ enum FinanceCalculationService {
         }.sorted { $0.amount > $1.amount }
 
         let days = inclusiveDayCount(in: range, calendar: calendar)
+        let months = inclusiveMonthCount(in: range, calendar: calendar)
         let topCategoryCount = categoryCounts.values.max() ?? 0
 
         return FinanceSummary(
@@ -287,6 +338,7 @@ enum FinanceCalculationService {
             refundTotal: refund,
             transactionCount: filtered.count,
             averageDailyExpense: roundCurrency(totalExpense / Decimal(days)),
+            averageMonthlyExpense: roundCurrency(totalExpense / Decimal(months)),
             maxSingleExpense: maxSingle,
             topCategory: stats.first,
             categoryStats: stats,
@@ -299,6 +351,13 @@ enum FinanceCalculationService {
         let start = calendar.startOfDay(for: range.lowerBound)
         let end = calendar.startOfDay(for: range.upperBound)
         let diff = calendar.dateComponents([.day], from: start, to: end).day ?? 0
+        return max(1, diff + 1)
+    }
+
+    static func inclusiveMonthCount(in range: ClosedRange<Date>, calendar: Calendar = .current) -> Int {
+        let start = monthInterval(for: range.lowerBound, calendar: calendar).start
+        let end = monthInterval(for: range.upperBound, calendar: calendar).start
+        let diff = calendar.dateComponents([.month], from: start, to: end).month ?? 0
         return max(1, diff + 1)
     }
 

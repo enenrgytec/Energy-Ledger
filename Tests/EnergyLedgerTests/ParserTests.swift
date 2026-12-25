@@ -32,10 +32,14 @@ final class ParserTests: XCTestCase {
         XCTAssertTrue(parsed.autoPostable, "阻断原因: \(parsed.blockingReasons.joined(separator: "; "))")
     }
 
-    func testMultipleAmountsAreNotGuessed() {
+    func testMultipleAmountsPickBestLabelAndStillAutoPost() {
+        // 2.2：多个金额候选不再是核实门槛——按标签强度选出「实付 ¥45.00」，其余候选降为诊断警告。
         let parsed = TransactionParser.parse(lines: TestFixtures.multipleAmounts, captureDate: TestFixtures.captureDate, calendar: TestFixtures.fixedCalendar)
-        XCTAssertTrue(parsed.blockingReasons.contains("存在多个候选金额，无法唯一确定"))
-        XCTAssertFalse(parsed.autoPostable)
+        XCTAssertEqual(parsed.amount, Decimal(string: "45.00"), "实付优先于弱标签「金额」")
+        XCTAssertTrue(parsed.autoPostable)
+        XCTAssertFalse(parsed.blockingReasons.contains { $0.contains("多个候选金额") })
+        XCTAssertTrue(parsed.warningReasons.contains { $0.contains("存在多个金额候选") })
+        XCTAssertTrue(parsed.warningReasons.count >= 1)
     }
 
     func testFailedPaymentNeverAutoPosts() {
@@ -45,12 +49,14 @@ final class ParserTests: XCTestCase {
         XCTAssertTrue(parsed.blockingReasons.contains { $0.contains("支付失败") })
     }
 
-    func testRefundRequiresReview() {
+    func testRefundWithValidAmountIsAutoPostable() {
+        // 2.2：退款也是「识别到有效金额」的交易，自动入账为退款（冲减支出），不是收入，也不进待核实。
         let parsed = TransactionParser.parse(lines: TestFixtures.refundPage, captureDate: TestFixtures.captureDate, calendar: TestFixtures.fixedCalendar)
         XCTAssertEqual(parsed.status, .refunded)
         XCTAssertEqual(parsed.type, .refund)
         XCTAssertEqual(parsed.amount, Decimal(string: "36.50"))
-        XCTAssertFalse(parsed.autoPostable)
+        XCTAssertTrue(parsed.autoPostable)
+        XCTAssertTrue(parsed.blockingReasons.isEmpty, "实际阻断: \(parsed.blockingReasons)")
     }
 
     func testUnrecognizedPageNeverGuessesAmount() {
@@ -58,7 +64,8 @@ final class ParserTests: XCTestCase {
         XCTAssertNil(parsed.amount)
         XCTAssertNil(parsed.merchant)
         XCTAssertFalse(parsed.autoPostable)
-        XCTAssertGreaterThan(parsed.blockingReasons.count, 2)
+        XCTAssertTrue(parsed.blockingReasons.contains("未识别到有效金额"), "实际阻断: \(parsed.blockingReasons)")
+        XCTAssertFalse(parsed.blockingReasons.contains { $0.contains("商户") }, "商户缺失不再阻断")
     }
 
     func testIncomeDetection() {

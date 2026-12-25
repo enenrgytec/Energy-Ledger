@@ -67,7 +67,7 @@ enum TransactionDirectionClassifier {
     private static let strongIncomeKeywords = ["收款成功", "收入到账", "工资入账", "收到转账", "红包收入", "收款到账", "已收到转账", "入账成功", "到账成功", "工资到账", "薪资到账", "奖金到账", "报销到账"]
     private static let mediumIncomeKeywords = ["工资", "薪资", "奖金", "稿费", "兼职收入", "生活费", "奖学金", "利息收入", "分红"]
     private static let strongExpenseKeywords = ["付款成功", "支付成功", "已支付", "实付金额", "扣款成功", "消费成功", "购买成功", "付款金额", "支付金额", "已付款", "订单已支付", "交易成功", "缴费成功", "充值成功"]
-    private static let expenseLabelKeywords = ["实付", "应付", "合计", "订单金额", "商品金额", "消费金额", "付款给", "支付给", "转账给"]
+    private static let expenseLabelKeywords = ["实付", "应付", "合计", "订单金额", "商品金额", "消费金额", "付款给", "支付给", "转账给", "扫码支付", "卡账户"]
     private static let transferKeywords = ["转账成功", "账户间转账", "内部转账", "提现成功", "转出成功", "转入成功", "零钱提现", "转到银行卡"]
     private static let pendingKeywords = ["待支付", "待付款", "等待付款", "未支付", "支付超时", "确认付款"]
     private static let failureKeywords = ["支付失败", "付款失败", "交易失败", "转账失败", "支付取消", "交易关闭", "订单已关闭", "已取消", "Payment Failed", "Transaction Failed", "Payment Declined"]
@@ -137,6 +137,14 @@ enum TransactionDirectionClassifier {
         }
         if !expenseStrong.isEmpty {
             return DirectionClassification(direction: .expense, score: 0.94, evidence: expenseStrong, isAmbiguous: false, pageType: page)
+        }
+        // 账单列表/卡账户流水的负金额（如 -2.00-学一食堂二层15）是明确的支出记录
+        let signedExpense = lines.contains { line in
+            let compacted = line.text.replacingOccurrences(of: " ", with: "")
+            return compacted.range(of: "^[−\\-–—][¥￥$]?\\d+(?:\\.\\d{1,2})?", options: .regularExpression) != nil
+        }
+        if signedExpense {
+            return DirectionClassification(direction: .expense, score: 0.90, evidence: ["负金额记录"], isAmbiguous: false, pageType: page)
         }
         if !incomeMedium.isEmpty && expenseLabel.isEmpty && !containsAny(text, ["收款方", "付款方", "商户", "订单"]) {
             return DirectionClassification(direction: .income, score: 0.82, evidence: incomeMedium, isAmbiguous: false, pageType: page)

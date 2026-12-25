@@ -6,6 +6,34 @@
     "expectedType": "expense",
     "expectedMerchantContains": "BLUE BOTTLE COFFEE",
     "expectedAutoPostable": true,
-    "note": "点阵合成英文付款页，用于验证真机 Vision OCR 链路；中文场景请补充真实脱敏截图"
+    "note": "点阵合成英文付款页，用于验证真机 Vision OCR 链路"
+  },
+  {
+    "file": "meituan_order.png",
+    "expectedAmount": "12.90",
+    "expectedType": "expense",
+    "expectedStatus": "posted",
+    "expectedDirection": "expense",
+    "expectedMerchantContains": "花小小新疆炒米粉",
+    "expectedMerchantContainsAll": ["西青大学城店"],
+    "expectedMerchantExcludes": ["商家已接单", "骑手", "预计送达", "处理中", "订单信息", "商品费用", "今天强风"],
+    "expectedAutoPostable": true,
+    "expectedCategory": "餐饮美食",
+    "expectedRemark": "外卖订单",
+    "expectedNilDate": true,
+    "note": "真实美团外卖订单详情页截图（已脱敏）：17:19 预计送达、商家已接单、骑手正在赶往商家都绝不能被当成商户或交易时间；合计 ¥ 12.9 才是金额"
+  },
+  {
+    "file": "school_canteen.jpg",
+    "expectedAmount": "2.00",
+    "expectedType": "expense",
+    "expectedDirection": "expense",
+    "expectedMerchantContains": "学一食堂二层15",
+    "expectedMerchantExcludes": ["商家已接单", "骑手", "预计送达", "处理中"],
+    "expectedAutoPostable": true,
+    "expectedCategory": "餐饮美食",
+    "expectedPaymentMethodContains": ["卡账户", "扫码支付"],
+    "expectedDateComponents": "2026-12-25 11:57",
+    "note": "真实学校食堂卡账户流水列表截图（已脱敏）：最上面一笔 −2.00 −学一食堂二层15 才是本次交易，名称里的 15 和右侧余额 180.66 都不能当金额"
   }
 ]

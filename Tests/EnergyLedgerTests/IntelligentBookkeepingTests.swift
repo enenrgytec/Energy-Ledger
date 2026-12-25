@@ -98,11 +98,13 @@ final class IntelligentBookkeepingTests: XCTestCase {
 
         let lunchDrafts = VoiceTransactionParser.parse("今天中午吃饭花了28块5", now: TestFixtures.captureDate, calendar: calendar)
         let lunchOutcomes = try TransactionIngestionService.ingest(lunchDrafts, now: TestFixtures.captureDate, context: context)
-        guard case .needsReview(let lunch) = lunchOutcomes[0] else {
-            return XCTFail("商户未知应保存并标记待核实：\(lunchOutcomes[0].summary)")
+        guard case .posted(let lunch) = lunchOutcomes[0] else {
+            return XCTFail("商户未知但金额有效应直接入账，不再进入待核实：\(lunchOutcomes[0].summary)")
         }
         XCTAssertEqual(lunch.type, .expense)
         XCTAssertEqual(lunch.amount, Decimal(string: "28.5"))
+        XCTAssertEqual(lunch.verificationStatus, .confirmed)
+        XCTAssertNil(lunch.reviewReason)
         XCTAssertEqual(lunch.categoryID, categories.first { $0.name == "餐饮美食" }?.id)
         XCTAssertTrue(lunch.isCountedForFinance)
         XCTAssertEqual(lunch.sourceKind, .voice)
@@ -148,7 +150,8 @@ final class IntelligentBookkeepingTests: XCTestCase {
         XCTAssertEqual(TransactionRepository.fetchAll(in: context).count, 2)
     }
 
-    func testPhotoDraftUnknownDirectionSavedNotCountedAndNeverIncome() throws {
+    func testPhotoDraftUnknownDirectionDefaultsToExpenseNeverIncome() throws {
+        // 2.2：方向不明但金额有效 → 按支出直接入账（可计入统计），绝不进入待核实，更绝不默认成收入。
         let context = try makeContext()
         let draft = TransactionDraft(
             amount: 40,
@@ -165,13 +168,16 @@ final class IntelligentBookkeepingTests: XCTestCase {
             sourceKind: .photo
         )
         let outcomes = try TransactionIngestionService.ingest([draft], now: TestFixtures.captureDate, context: context)
-        guard case .needsReview(let tx) = outcomes[0] else {
-            return XCTFail("方向不明应保存待核实：\(outcomes[0].summary)")
+        guard case .posted(let tx) = outcomes[0] else {
+            return XCTFail("金额有效应直接入账：\(outcomes[0].summary)")
         }
-        XCTAssertEqual(tx.type, .unknown)
+        XCTAssertEqual(tx.type, .expense, "方向不明默认支出，绝不能是收入")
         XCTAssertNotEqual(tx.type, .income)
+        XCTAssertEqual(tx.status, .posted)
+        XCTAssertEqual(tx.verificationStatus, .confirmed)
         XCTAssertEqual(tx.amount, 40)
-        XCTAssertFalse(tx.isCountedForFinance)
+        XCTAssertTrue(tx.isCountedForFinance)
+        XCTAssertNil(tx.reviewReason)
 
         let noAmount = TransactionDraft(
             amount: nil, type: .expense, merchant: "某商户", categoryHint: nil,

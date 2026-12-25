@@ -42,3 +42,8 @@ enum AppConfiguration {
         static let monthlyReport = "energyledger.monthly.report"
     }
 }
+
+extension Notification.Name {
+    /// 账单数据发生写入/删除/修改后广播，首页、账单、统计、预算同步刷新。
+    static let ledgerTransactionsDidChange = Notification.Name("energyledger.transactions.didChange")
+}

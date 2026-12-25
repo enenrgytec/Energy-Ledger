@@ -81,8 +81,15 @@ enum TransactionService {
             return .ignored("未识别为交易页面")
         }
 
-        let resolvedType: TransactionType = parsed.direction == .unknown ? .unknown : parsed.type
-        let resolvedMerchant = parsed.merchant ?? parsed.platform ?? "未知商户"
+        let effectiveAmount = parsed.amount
+        let effectiveDate = parsed.transactionDate ?? now
+        let isPendingPayment = parsed.status == .pending || parsed.pageType == .pendingPayment
+
+        // 2.2：金额识别有效即直接入账，不再以商户/分类/置信度/状态文字作为核实门槛。
+        // 方向确实无法判断时采用合理默认方向（支出），绝不默认成收入；用户可随时编辑。
+        let rawType: TransactionType = parsed.direction == .unknown ? .expense : parsed.type
+        let resolvedType: TransactionType = rawType == .unknown && effectiveAmount != nil ? .expense : rawType
+        let resolvedMerchant = parsed.merchant ?? "未知商户"
         let classification = CategoryClassifier.classify(
             merchant: resolvedMerchant,
             remark: parsed.remark,
@@ -96,36 +103,9 @@ enum TransactionService {
             merchantRules: merchantRules
         )
 
-        // 金额无法识别时保持“金额为空”，绝不编造金额或用 0 元伪装正常账单
-        let effectiveAmount: Decimal? = {
-            guard let amount = parsed.amount, parsed.amountScore >= 0.5 else { return nil }
-            return amount
-        }()
-        let effectiveDate = parsed.transactionDate ?? now
-
-        let autoEnabled = UserDefaults.standard.object(forKey: AppConfiguration.DefaultsKey.autoBookEnabled) as? Bool ?? true
-        // 2.1：只要识别到有效金额且方向明确（支出/收入），即使商户或分类不确定也直接自动入账；
-        // 多候选金额、方向不明、退款、失败/待付款页面才进入待核实，不弹确认弹窗。
-        let amountAmbiguous = parsed.blockingReasons.contains { $0.contains("多个候选金额") }
-        let canAutoPost = autoEnabled
-            && effectiveAmount != nil
-            && !amountAmbiguous
-            && (resolvedType == .expense || resolvedType == .income)
-            && parsed.status == .posted
-            && parsed.pageType != .failure
-        let confidenceNeedsReview = canAutoPost
-            && (resolvedMerchant == "未知商户" || classification.source == "默认" || classification.score < 0.5)
-
-        var finalStatus: TransactionStatus
-        switch parsed.status {
-        case .pending: finalStatus = .pending
-        case .refunded: finalStatus = .refunded
-        case .posted: finalStatus = .posted
-        case .needsReview: finalStatus = .needsReview
-        case .failed: finalStatus = .failed
+        if effectiveAmount == nil && isPendingPayment {
+            return .ignored("待付款页面且未识别到有效金额，未生成账单")
         }
-        if resolvedType == .refund { finalStatus = .refunded }
-        if canAutoPost { finalStatus = .posted }
 
         // 去重：有单号用单号，有截图哈希用哈希，否则用金额+商户+方向+平台+时间窗口
         let candidate = DuplicateCandidate(
@@ -148,11 +128,23 @@ enum TransactionService {
             ? findRelatedOriginalExpense(amount: effectiveAmount!, merchant: resolvedMerchant, platform: parsed.platform, date: effectiveDate, existing: existing)?.id
             : nil
 
+        let hasValidAmount = effectiveAmount != nil
+        let autoPosted = hasValidAmount && !isPendingPayment
+        let finalStatus: TransactionStatus
+        if autoPosted {
+            finalStatus = resolvedType == .refund ? .refunded : .posted
+        } else if isPendingPayment {
+            finalStatus = .pending
+        } else {
+            finalStatus = .needsReview
+        }
+
+        // 仅「金额缺失」或「待付款」保留为待补充/待付款记录；有效金额一律正常入账。
+        let needsFollowUp = !autoPosted
         let reasons = parsed.blockingReasons + parsed.warningReasons
-        let reviewReason: String? = canAutoPost
-            ? (confidenceNeedsReview ? "已自动入账，商户或分类待核实" : nil)
-            : (reasons.isEmpty ? (autoEnabled ? "识别结果需人工确认" : "自动记账已关闭，已保存待核实") : reasons.joined(separator: "；"))
-        let needsVerification = canAutoPost ? confidenceNeedsReview : true
+        let reviewReason: String? = needsFollowUp
+            ? (reasons.isEmpty ? "未识别到有效金额，可手动补充" : reasons.joined(separator: "；"))
+            : nil
 
         let tx = Transaction(
             amount: effectiveAmount ?? 0,
@@ -166,12 +158,12 @@ enum TransactionService {
             transactionIdentifier: parsed.transactionIdentifier,
             source: "OCR",
             status: finalStatus,
-            isVerified: canAutoPost && !confidenceNeedsReview,
-            hasAmount: effectiveAmount != nil,
+            isVerified: autoPosted,
+            hasAmount: hasValidAmount,
             screenshotHash: screenshotHash,
             relatedTransactionID: relatedID,
             recognitionConfidence: parsed.overallConfidence,
-            verificationStatus: needsVerification ? .needsReview : .confirmed,
+            verificationStatus: autoPosted ? .confirmed : .needsReview,
             ocrSummary: String(parsed.recognizedText.prefix(600)),
             reviewReason: reviewReason,
             productName: parsed.product
@@ -179,11 +171,16 @@ enum TransactionService {
         context.insert(tx)
         try context.save()
 
-        if canAutoPost, let amount = effectiveAmount {
-            NotificationService.postAutoBookSuccess(amount: amount, merchant: resolvedMerchant, category: classification.categoryName)
+        if autoPosted, let amount = effectiveAmount {
+            let autoEnabled = UserDefaults.standard.object(forKey: AppConfiguration.DefaultsKey.autoBookEnabled) as? Bool ?? true
+            if autoEnabled {
+                NotificationService.postAutoBookSuccess(amount: amount, merchant: resolvedMerchant, category: classification.categoryName)
+            }
             checkBudgetAlerts(context: context)
+            NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
             return .posted(tx)
         }
+        NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
         return .needsReview(tx)
     }
 
@@ -231,6 +228,7 @@ enum TransactionService {
             try context.save()
             learnIfNeeded(merchant: merchant, categoryID: input.categoryID, apply: input.applyRuleToFuture, context: context)
             checkBudgetAlerts(context: context)
+            NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
             return tx
         }
 
@@ -255,12 +253,14 @@ enum TransactionService {
         try context.save()
         learnIfNeeded(merchant: merchant, categoryID: input.categoryID, apply: input.applyRuleToFuture, context: context)
         checkBudgetAlerts(context: context)
+        NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
         return tx
     }
 
     static func delete(_ transaction: Transaction, context: ModelContext) throws {
         context.delete(transaction)
         try context.save()
+        NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
     }
 
     private static func learnIfNeeded(merchant: String, categoryID: UUID?, apply: Bool, context: ModelContext) {

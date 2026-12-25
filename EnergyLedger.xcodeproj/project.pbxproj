@@ -29,6 +29,7 @@
 		3C58AF0793FC9EDAABD19903 /* ExportImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2D8F43B272EE4C0DA85ABB; };
 		DFBA8537DDD49FA0A25155DC /* FinanceCalculationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBB377B165BC56D3A8F2D46D; };
 		B13A2D3417A5FEBB2F24C4E7 /* ImageTransactionRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0077E955DC9479922E35D57A; };
+		C8A1CD04A4B4B5486FD0DA2D /* MerchantExtractionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29AE6E2896E4922654CDC71; };
 		C215B9B8F2E520C1C13E983C /* MerchantRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D516ACA375DE94B537AD2248; };
 		B922452EAB387FAC3F51A5F2 /* MoneyFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 391EE6CFF125E6736CA45E86; };
 		E412729BF539B14F6B6EF77D /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A96AFED33EA340AF9F0F2F58; };
@@ -71,6 +72,7 @@
 		F0598E24BA4AC7D7756BF702 /* TransactionEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA3E697134630DC2F3736BF9; };
 		368A82E708DB3C789F53669E /* TransactionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A9310A736482F5FB65B29; };
 		A3B7D30BCC6ACA48C36BA88B /* VoiceBookkeepingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9773540E7B4E0719AEDA8A6; };
+		C9FFF9C2FA539274394E41A6 /* BookkeepingV22Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FBC22F40A28CDACDA45BC92; };
 		CE843C8F1D04D2607A055AAD /* ClassificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6853323A7D2D4D767CD19F7; };
 		6A34EE90991CC37C523DA386 /* ConfidenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCBEB6E72393E9FBF7EA1D76; };
 		55D4E25B5C0534041C179634 /* DirectionAndMerchantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132A7B414A19A4E6AA902410; };
@@ -124,6 +126,7 @@
 		DE2D8F43B272EE4C0DA85ABB /* ExportImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExportImportService.swift"; sourceTree = "<group>"; };
 		FBB377B165BC56D3A8F2D46D /* FinanceCalculationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FinanceCalculationService.swift"; sourceTree = "<group>"; };
 		0077E955DC9479922E35D57A /* ImageTransactionRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImageTransactionRecognitionService.swift"; sourceTree = "<group>"; };
+		A29AE6E2896E4922654CDC71 /* MerchantExtractionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MerchantExtractionService.swift"; sourceTree = "<group>"; };
 		D516ACA375DE94B537AD2248 /* MerchantRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MerchantRecognitionService.swift"; sourceTree = "<group>"; };
 		391EE6CFF125E6736CA45E86 /* MoneyFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MoneyFormatter.swift"; sourceTree = "<group>"; };
 		A96AFED33EA340AF9F0F2F58 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NotificationService.swift"; sourceTree = "<group>"; };
@@ -166,6 +169,7 @@
 		BA3E697134630DC2F3736BF9 /* TransactionEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionEditView.swift"; sourceTree = "<group>"; };
 		E89A9310A736482F5FB65B29 /* TransactionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionsView.swift"; sourceTree = "<group>"; };
 		B9773540E7B4E0719AEDA8A6 /* VoiceBookkeepingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoiceBookkeepingView.swift"; sourceTree = "<group>"; };
+		6FBC22F40A28CDACDA45BC92 /* BookkeepingV22Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV22Tests.swift"; sourceTree = "<group>"; };
 		F6853323A7D2D4D767CD19F7 /* ClassificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ClassificationTests.swift"; sourceTree = "<group>"; };
 		BCBEB6E72393E9FBF7EA1D76 /* ConfidenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ConfidenceTests.swift"; sourceTree = "<group>"; };
 		132A7B414A19A4E6AA902410 /* DirectionAndMerchantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DirectionAndMerchantTests.swift"; sourceTree = "<group>"; };
@@ -298,6 +302,7 @@
 				DE2D8F43B272EE4C0DA85ABB /* ExportImportService.swift */,
 				FBB377B165BC56D3A8F2D46D /* FinanceCalculationService.swift */,
 				0077E955DC9479922E35D57A /* ImageTransactionRecognitionService.swift */,
+				A29AE6E2896E4922654CDC71 /* MerchantExtractionService.swift */,
 				D516ACA375DE94B537AD2248 /* MerchantRecognitionService.swift */,
 				391EE6CFF125E6736CA45E86 /* MoneyFormatter.swift */,
 				A96AFED33EA340AF9F0F2F58 /* NotificationService.swift */,
@@ -442,6 +447,7 @@
 		1E8C7077792F61D4825AB17B /* EnergyLedgerTests */ = {
 			isa = PBXGroup;
 			children = (
+				6FBC22F40A28CDACDA45BC92 /* BookkeepingV22Tests.swift */,
 				F6853323A7D2D4D767CD19F7 /* ClassificationTests.swift */,
 				BCBEB6E72393E9FBF7EA1D76 /* ConfidenceTests.swift */,
 				132A7B414A19A4E6AA902410 /* DirectionAndMerchantTests.swift */,
@@ -555,6 +561,7 @@
 				3C58AF0793FC9EDAABD19903 /* ExportImportService.swift in Sources */,
 				DFBA8537DDD49FA0A25155DC /* FinanceCalculationService.swift in Sources */,
 				B13A2D3417A5FEBB2F24C4E7 /* ImageTransactionRecognitionService.swift in Sources */,
+				C8A1CD04A4B4B5486FD0DA2D /* MerchantExtractionService.swift in Sources */,
 				C215B9B8F2E520C1C13E983C /* MerchantRecognitionService.swift in Sources */,
 				B922452EAB387FAC3F51A5F2 /* MoneyFormatter.swift in Sources */,
 				E412729BF539B14F6B6EF77D /* NotificationService.swift in Sources */,
@@ -604,6 +611,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C9FFF9C2FA539274394E41A6 /* BookkeepingV22Tests.swift in Sources */,
 				CE843C8F1D04D2607A055AAD /* ClassificationTests.swift in Sources */,
 				6A34EE90991CC37C523DA386 /* ConfidenceTests.swift in Sources */,
 				55D4E25B5C0534041C179634 /* DirectionAndMerchantTests.swift in Sources */,

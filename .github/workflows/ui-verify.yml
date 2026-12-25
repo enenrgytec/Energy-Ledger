@@ -124,8 +124,20 @@ jobs:
           rc, _ = run(["xcrun", "simctl", "io", udid, "screenshot", "ui_light.png"], timeout=60)
           if rc != 0:
               raise SystemExit("light screenshot failed")
+          # 2.2 新 AppIcon 安装效果：退出 App 回到主屏截一张，并核对已安装包内的图标资源
+          run(["xcrun", "simctl", "terminate", udid, "com.energyledger.app"], timeout=60)
+          time.sleep(3)
+          rc_home, _ = run(["xcrun", "simctl", "io", udid, "screenshot", "ui_home.png"], timeout=60)
+          if rc_home != 0:
+              print("WARN home screenshot failed, continuing", flush=True)
           PY
-          ls -lh ui_dark.png ui_light.png
+          ls -lh ui_*.png
+          APP_INSTALLED=$(xcrun simctl get_app_container "$UDID" com.energyledger.app app || true)
+          echo "INFO installed container: $APP_INSTALLED"
+          if [ -n "$APP_INSTALLED" ]; then
+            ls -la "$APP_INSTALLED" | grep -iE "AppIcon|Assets.car" || true
+            plutil -p "$APP_INSTALLED/Info.plist" | grep -iE -A6 "CFBundleIcons|CFBundleIconName" || true
+          fi
 
       - name: Upload UI screenshots
         uses: actions/upload-artifact@v4

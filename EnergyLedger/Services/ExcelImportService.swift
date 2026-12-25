@@ -555,6 +555,7 @@ enum ExcelImportService {
             context.rollback()
             throw LedgerError.storageFailed("保存导入账单失败：\(error.localizedDescription)")
         }
+        NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
         return record
     }
 

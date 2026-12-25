@@ -13,7 +13,8 @@ struct SettingsView: View {
                     } label: {
                         Label("快捷指令与 OCR 测试", systemImage: "bolt.horizontal.circle")
                     }
-                    Toggle("截图自动记账", isOn: $autoBookEnabled)
+                    // 2.2：识别到有效金额即直接入账，不受此开关限制；开关仅控制入账成功通知。
+                    Toggle("入账成功后发送通知", isOn: $autoBookEnabled)
                     NavigationLink {
                         ReviewCenterView(settings: settings)
                     } label: {

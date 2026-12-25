@@ -171,7 +171,7 @@ struct PhotoBookkeepingView: View {
                 summary = "已入账 \(MoneyFormatter.string(tx.amount)) · \(tx.merchant)"
             case .needsReview(let tx):
                 savedCount += 1
-                summary = "已保存待核实 \(MoneyFormatter.string(tx.amount)) · \(tx.merchant)"
+                summary = "已保存待补充 \(MoneyFormatter.string(tx.amount)) · \(tx.merchant)"
             case .duplicate(_, let reason):
                 summary = "重复已跳过（\(reason.rawValue)）"
             case .ignored(let reason):

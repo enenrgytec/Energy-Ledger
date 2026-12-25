@@ -38,7 +38,7 @@ struct TransactionDetailView: View {
                 }
 
                 if let reason = transaction.reviewReason, !reason.isEmpty {
-                    Section("待核实原因") {
+                    Section("补充说明") {
                         Text(reason).font(.caption).foregroundStyle(.orange)
                     }
                 }

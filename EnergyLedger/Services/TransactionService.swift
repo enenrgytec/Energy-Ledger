@@ -13,9 +13,9 @@ enum ImportOutcome {
             return "已入账 \(MoneyFormatter.string(tx.amount)) · \(tx.merchant)"
         case .needsReview(let tx):
             if tx.hasAmount {
-                return "已保存待核实 \(MoneyFormatter.string(tx.amount)) · \(tx.merchant)"
+                return "已保存待补充 \(MoneyFormatter.string(tx.amount)) · \(tx.merchant)"
             }
-            return "已保存待核实（金额未识别）· \(tx.merchant)"
+            return "金额未识别，已保存待补充 · \(tx.merchant)"
         case .duplicate(_, let reason):
             return "已跳过：\(reason.rawValue)"
         case .ignored(let reason):

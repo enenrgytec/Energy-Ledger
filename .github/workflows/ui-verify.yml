@@ -173,6 +173,8 @@ jobs:
           APP_DATA=$(xcrun simctl get_app_container "$UDID" com.energyledger.app data)
           mkdir -p "$APP_DATA/Documents"
           cp Tests/Fixtures/legacy_real_export.json "$APP_DATA/Documents/legacy_real_export.json"
+          # 2.7：真实校园卡流水截图，供 BookkeepingV27UITests 通过 App 的种子钩子走真实 OCR → 入账链路
+          cp Tests/Fixtures/campus_card_7.png "$APP_DATA/Documents/campus_card_7.png"
           ls -la "$APP_DATA/Documents"
           rm -rf "$RUNNER_TEMP/UI.xcresult"
           xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \

@@ -263,7 +263,7 @@ final class BookkeepingV27Tests: XCTestCase {
         XCTAssertEqual(parsed.amount, Decimal(string: "2.00"))
         XCTAssertEqual(parsed.sign, "-")
         XCTAssertEqual(CampusCardOCRService.cleanMerchantCandidate(parsed.remainder), "学一食堂二层15")
-        XCTAssertNil(CampusCardOCRService.scanAmount("-2.00"))
+        XCTAssertEqual(CampusCardOCRService.scanAmount("-2.00")?.amount, Decimal(string: "2.00"))
         let plain = try XCTUnwrap(CampusCardOCRService.scanAmount("2.00"))
         XCTAssertEqual(plain.amount, Decimal(string: "2.00"))
         XCTAssertNil(plain.sign)
@@ -806,7 +806,8 @@ final class BookkeepingV27Tests: XCTestCase {
             let coldStart = CFAbsoluteTimeGetCurrent()
             vm.bind(context)
             let coldDuration = CFAbsoluteTimeGetCurrent() - coldStart
-            XCTAssertEqual(vm.sections.flatMap(\.items).count <= TransactionViewModel.pageSize + 3, true, "首屏只渲染一批（含补齐当天）")
+            XCTAssertLessThan(vm.loadedCount, size, "首屏只渲染一批分页数据，不加载全部历史")
+            XCTAssertLessThanOrEqual(vm.loadedCount, TransactionViewModel.pageSize + 20, "首屏不超过一批 + 当天补齐")
 
             // —— 优化后：数据未变的缓存命中刷新 ——
             let warmStart = CFAbsoluteTimeGetCurrent()

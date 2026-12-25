@@ -69,6 +69,7 @@ enum VerificationStatus: String, Codable, CaseIterable, Identifiable {
 enum TransactionSourceKind: String, Codable, CaseIterable {
     case screenshot
     case photo
+    case campusCard
     case voice
     case excel
     case manual
@@ -78,6 +79,7 @@ enum TransactionSourceKind: String, Codable, CaseIterable {
         switch self {
         case .screenshot: return "截图识别"
         case .photo: return "照片识别"
+        case .campusCard: return "校园卡识别"
         case .voice: return "语音记账"
         case .excel: return "Excel 导入"
         case .manual: return "手动记账"
@@ -89,6 +91,7 @@ enum TransactionSourceKind: String, Codable, CaseIterable {
         switch self {
         case .screenshot: return "OCR"
         case .photo: return "照片记账"
+        case .campusCard: return "校园卡识别"
         case .voice: return "语音记账"
         case .excel: return "Excel 导入"
         case .manual: return "手动记账"
@@ -98,6 +101,7 @@ enum TransactionSourceKind: String, Codable, CaseIterable {
 
     static func from(_ raw: String) -> TransactionSourceKind {
         let lower = raw.lowercased()
+        if lower.contains("校园卡") || lower.contains("campus") { return .campusCard }
         if lower.contains("voice") || lower.contains("语音") { return .voice }
         if lower.contains("photo") || lower.contains("照片") || lower.contains("拍照") || lower.contains("相册") || lower.contains("图片") { return .photo }
         if lower.contains("ocr") || lower.contains("截图") || lower.contains("快捷") { return .screenshot }

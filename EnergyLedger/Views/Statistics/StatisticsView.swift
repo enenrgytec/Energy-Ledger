@@ -34,7 +34,12 @@ struct StatisticsView: View {
                 vm.refresh()
             }
             .sheet(isPresented: $showDrilldown) {
-                TransactionDrilldownSheet(title: vm.drilldownTitle, transactions: vm.drilldownTransactions, categories: vm.categories)
+                TransactionDrilldownSheet(
+                    title: vm.drilldownTitle,
+                    transactions: vm.drilldownTransactions,
+                    categories: vm.categories,
+                    summary: vm.drilldownSummary
+                )
             }
         }
     }
@@ -475,10 +480,39 @@ struct TransactionDrilldownSheet: View {
     let title: String
     let transactions: [Transaction]
     let categories: [Category]
+    /// 顶部汇总：与 transactions 使用完全相同的日期范围，由 FinanceCalculationService 统一计算
+    var summary: FinanceRangeSummary? = nil
+
+    private var categoryLookup: [UUID: Category] {
+        Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+    }
 
     var body: some View {
-        NavigationStack {
+        let lookup = categoryLookup
+        return NavigationStack {
             List {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("\(title.isEmpty ? "收支详情" : title) · 收支详情")
+                            .font(.headline)
+                            .foregroundStyle(AppTheme.primaryText)
+                            .accessibilityIdentifier("drilldown-range-title")
+                        HStack(spacing: 10) {
+                            summaryMetric(title: "总支出", value: summary?.totalExpense ?? 0, color: AppTheme.expenseRed)
+                            summaryMetric(title: "总收入", value: summary?.totalIncome ?? 0, color: AppTheme.incomeGreen)
+                            summaryMetric(
+                                title: "净结余",
+                                value: summary?.net ?? 0,
+                                color: (summary?.net ?? 0) >= 0 ? AppTheme.incomeGreen : AppTheme.expenseRed
+                            )
+                        }
+                        Text("共 \(transactions.count) 笔账单 · 汇总按有效收支计算（转账与方向未知不计入，退款冲减支出）")
+                            .font(.caption2)
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(Color.clear)
+                }
                 if transactions.isEmpty {
                     EmptyStateView(icon: "doc.text.magnifyingglass", title: "该时间段没有账单", subtitle: "换一个周期或数据点试试")
                         .listRowBackground(Color.clear)
@@ -490,7 +524,7 @@ struct TransactionDrilldownSheet: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(tx.merchant).font(.subheadline.weight(.medium))
-                                Text("\(categoryName(tx.categoryID)) · \(formatDate(tx.transactionDate))")
+                                Text("\(lookup[tx.categoryID ?? UUID()]?.name ?? "未分类") · \(LedgerFormatters.shortDateTime.string(from: tx.transactionDate))")
                                     .font(.caption2).foregroundStyle(AppTheme.secondaryText)
                             }
                             Spacer()
@@ -499,21 +533,27 @@ struct TransactionDrilldownSheet: View {
                     }
                 }
             }
-            .navigationTitle(title.isEmpty ? "账单明细" : title)
+            .navigationTitle(title.isEmpty ? "账单明细" : "账单明细")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { dismiss() } } }
         }
     }
 
-    private func categoryName(_ id: UUID?) -> String {
-        guard let id else { return "未分类" }
-        return categories.first { $0.id == id }?.name ?? "未分类"
-    }
-
-    private func formatDate(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "M月d日 HH:mm"
-        return f.string(from: date)
+    private func summaryMetric(title: String, value: Decimal, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(AppTheme.secondaryText)
+            Text(MoneyFormatter.string(value))
+                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .foregroundStyle(color)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityLabel("\(title) \(MoneyFormatter.string(value))")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .glassSurface(cornerRadius: AppTheme.compactRadius)
     }
 }

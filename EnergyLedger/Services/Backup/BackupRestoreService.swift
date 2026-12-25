@@ -134,7 +134,7 @@ enum BackupRestoreService {
             now: now,
             calendar: calendar
         )
-        NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
+        NotificationCenter.postLedgerDidChange()
         return report
     }
 

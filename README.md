@@ -116,6 +116,49 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - **旧版导出的千分位金额**：`ExportImportService.exportJSON` 的金额来自 `MoneyFormatter.string(..., showSymbol: false)`，≥1000 时可能带千分位逗号（如 `"1,234.56"`）。`JSONImportService.decimalFromBackupText` 现在会先严格校验并剥离合法分组的逗号/货币符号，`BackupDecimalCodec.decimal` 改为严格十进制校验（拒绝 `12abc`、`1,234.56`，不再前缀截断）。新增 `testRealLegacyExportJSONV1WithGroupedAmountsImportsCorrectly` 直接用真实 `ExportImportService.exportJSON` 产物导入并断言金额精确一致。
 - 验证：静态验收 **72/72 PASS**、反面探针 **48/48 可证伪**；`ui-verify.yml` run `51802545342`（提交 `0c86925626`）**142 tests / 0 failures**；`build-unsigned-ipa.yml` run `51803278891` `** BUILD SUCCEEDED **`，IPA **3,464,735 字节**（21 条目，`AppIcon60x60@2x.png` 34,741 B、`AppIcon76x76@2x~ipad.png` 51,496 B、`Assets.car` 1,592,456 B，解码像素与 `EnergyLedger_AppIcon_1024.png` 对应）。
 
+### 2.5.2 专项修复（旧版 JSON 在系统文件选择器中选不中 / 旧版导出无法导入）
+
+**原来的问题（三层）**
+
+1. **选择器实现**：2.5.1 用的 SwiftUI `.fileImporter` 底层以 `asCopy: false` 打开文件，依赖 File Provider 的“原地开放”能力；对 iCloud Drive 未下载文件、微信/QQ/第三方文件提供商，以及只支持导入副本的来源，文件在列表里**不置灰却点不中**（或选完读不到 URL）。
+2. **旧版 JSON 字段不兼容**：此前把用户实际旧版导出（v1，436,965 字节、1116 笔账单、23 个分类）直接按当前模型/字段解码；旧导出没有新模型的 `categoryName/direction` 等派生字段、金额带千分位/货币符号、日期格式与方向字段更简单，解析会在字段层失败或数值错位。
+3. **失败反馈笼统**：选完文件后的读取/解析失败只显示「导入失败」，无法区分文件读取、格式、版本、模型转换、数据库写入。
+
+**修改后的文件类型配置（统一、固定、以内容为准）**
+
+- `BackupRestoreView.importAllowedTypes = [UTType.energyBackup, .json, .zip, .data]`；`BackupDocumentPickerHost.defaultAllowedContentTypes` 与之完全一致。`.json` 为 `UTType.json`，`.data`（`public.data`）兜底扩展名被改名、由其它 App 转存或 UTI 未注册的旧备份，`.zip` 覆盖完整备份容器。
+- 选择器改为 UIKit `UIDocumentPickerViewController(forOpeningContentTypes: allowedContentTypes, asCopy: true)`：`asCopy: true` 由系统把所选文件复制到 App 可访问位置，选择与读取不再依赖外部文件提供商原地开放；两个入口（「导入完整备份」「导入旧版 JSON 备份」）共用同一选择器。
+- `Info.plist` 增加 `LSSupportsOpeningDocumentsInPlace = true` 与 `UIFileSharingEnabled = true`；`com.energyledger.energybackup` 导出类型与文档类型保持。
+- 文件真实类型**不靠扩展名判断**，由 `BackupService.parse` 检查内容：ZIP 魔数 `PK` → `.energybackup` 完整备份恢复；`{`/`[` 文本 → JSON 解析；空文件 → `emptyFile`；纯文本 → `invalidFormat`。
+
+**修改后的文件读取逻辑**
+
+1. `BackupDocumentPickerHost`（`UIViewControllerRepresentable` + `UIDocumentPickerDelegate`，挂在备份页 `.background`）：`isPresenting` 去重、`host.view.window != nil` 才呈现（否则 80 ms 重试一次后复位并回调 `onDismiss`）；`didPickDocumentsAt` 取首个 URL 异步复位状态并同时回调 `onDismiss`（关闭导入态）与 `onPick(.success(url))`；`documentPickerWasCancelled` 复位状态；空 URL 返回明确错误。选择器不再被 SwiftUI Sheet 状态直接持有。
+2. `BackupImportFileStaging.stage(url:)`：`startAccessingSecurityScopedResource()` + `defer stop...` → 存在性/非目录/文件大小预检（> 128 MB 拒绝）→ `NSFileCoordinator().coordinate(readingItemAt:)` 内读取 Data → 写入 `tmp/EnergyLedgerImport/<UUID>-<原文件名>` 沙盒副本（`atomic`）→ 读取完立即释放权限；自动清理 24 小时前的旧暂存副本。原外部文件只读不改。
+3. `BackupRestoreViewModel.importFile(url:context:)`：进度阶段「读取并复制到临时目录 0.12 → 识别格式与版本 0.4 → 解析校验 0.8 → 校验通过 1.0」，结果先展示恢复预览（不写入数据库）；解析后至少等待到 0.65 s，保证系统选择器退场动画结束后再弹恢复预览 Sheet。
+4. 失败分级：`BackupError.categoryTitle` 输出六类明确中文标题——**文件无法读取**（`fileReadFailed/fileTooLarge/emptyFile/unreadableFile`）、**文件格式错误**、**JSON 解析失败**、**备份版本不兼容**、**数据模型转换失败**、**数据库写入失败**；选后失败用页面 `.alert(vm.failureTitle ?? "导入失败")` 展示具体原因，恢复阶段失败保留在流程 Sheet 内并可重试。
+
+**旧版 JSON 兼容情况（独立 `LegacyJSONMigrationService`）**
+
+- 先以纯字典方式解析旧 JSON、逐字段归一化，再构建 `BackupSnapshot` 交给现有校验与恢复服务；不复用当前数据库模型的强解码。`JSONImportService` 成为其薄门面。
+- 兼容：UTF-8 BOM、UTF-16 LE/BE BOM（自动转 UTF-8）；顶层对象、`data` 嵌套对象、顶层对象数组；缺 `version` 按 v1；`version < 1` 或 > 2、声明的 schema 版本越界 → 版本不兼容。
+- 字段别名：`id/uuid/transactionID`、`amount/money/price`、`type/transactionType/direction`、`status/state`、`transactionDate/date/time`、`categoryID/categoryId`、`category/categoryName`（按名称映射到分类 UUID，找不到仅警告并置空）、`merchant/title/shop/counterparty`、`remark/note/memo` 等；分类同时支持 `keywords` 数组或分隔字符串（`,，、;；`）。
+- 方向/状态：`expense/支出/消费/debit/pay` → expense；`income/收入/入账/credit` → income；`transfer/转账`、`refund/退款`；状态 `posted/success/已入账`、`pending/待付款`、`failed`、`refunded`、`needsReview/待核实`，其余无效值仅警告回退；缺 `type` 默认 expense 并给出警告；非法值（如 `"loan"`）明确拒绝。
+- 日期：ISO8601（含/不含小数秒）、秒/毫秒时间戳、`yyyy-MM-dd HH:mm[:ss]`、`yyyy/MM/dd HH:mm[:ss]`、`yyyy-MM-dd`、`yyyy年M月d日[ HH:mm[:ss]]`；金额：千分位逗号与 `¥ ￥ $ € HK$` 前缀剥离后严格 `Decimal` 解析（拒绝 `12abc`、非法分组）。
+- 保留原 UUID 与分类/账单关联；预算、商户规则、分类学习规则、导入记录、账户、待处理队列、分类偏好均按快照结构迁移；缺失的新字段用默认值，不因缺字段直接失败；每条账单仍走 `BackupService.validate` 严格校验（负金额、非法 UUID/金额、重复 ID 等直接报对应分类错误）。
+- 用户提供的真实旧版导出已作为 `Tests/Fixtures/legacy_real_export.json`（436,965 B，SHA-256 `baf5260e…05dd6`）纳入自动测试。
+
+**2.5.2 验证数据（云端实际运行）**
+
+| 项目 | 运行 | 结果 |
+|---|---|---|
+| 静态验收 / 反面探针 | `python Tools/validate_project.py --self-test` | **76/76 PASS**，反面探针 **58/58 可证伪**（新增：选择器 `asCopy` 关闭、JSON 类型移除、Picker 宿主移除、读取后不释放 security scope、暂存复制关闭、迁移服务被绕过、旧版 JSON 测试套件移除、真实夹具移除、模拟器 UI 测试移除等） |
+| 单元测试（含真实旧版文件） | `ui-verify.yml` run `51809115311`（提交 `257b35cbba`） | **151 tests / 0 failures**（`BookkeepingV251Tests` 9 个 + 既有 142 个）；真实 1116 笔/23 分类逐字段、金额、UUID、关联、统计核对通过；空/损坏/纯文本/未来版本/`[1,2,3]`/BOM/UTF-16、合并去重幂等、外部文件暂存字节一致、错误六分类映射全部通过 |
+| 模拟器真实系统选择器 UI 测试 | 同上（`EnergyLedgerUITests`，iPhone 17 Pro Max / iOS 26） | **TEST SUCCEEDED**（54.5 s）：设置 → 备份与恢复 → 导入旧版 JSON → 系统文档选择器显示 `legacy_real_export.json`（437 KB）并点击选中 → 恢复预览显示 **1116 笔 / 收入 187 / 支出 929 / 分类 23 个** → 完整覆盖恢复 → 「恢复完成 / 全部通过 / 新增 1,116 · 分类 23」；4 张截图存于运行产物附件 |
+| 未签名 IPA | `build-unsigned-ipa.yml` run `51810064476`（提交 `257b35cbba`） | `** BUILD SUCCEEDED **`；`build/EnergyLedger-unsigned.ipa` **3,501,948 字节**、21 条目；主二进制 7,897,616 B；`AppIcon60x60@2x.png` 34,741 B、`AppIcon76x76@2x~ipad.png` 51,496 B、`Assets.car` 1,592,456 B；`Info.plist` 确认含 `UIFileSharingEnabled=true`、`LSSupportsOpeningDocumentsInPlace=true`、`com.energyledger.energybackup` 导出类型与文档类型；不含测试代码 |
+
+**2.5.2 诚实边界**：UI 自动化为 **iOS 26 模拟器**上的真实系统文档选择器（文件放在 App 的 Documents 目录内由选择器真实点击），**未在真机上实测 iCloud Drive 未下载文件、微信/QQ/钉钉等第三方文件提供商、以及跨 App 转存场景**，也未做真机卸载重装后的点击选择；这些需在真实 iPhone 上复测。未签名 IPA 无法直接安装到未越狱真机。
+
 ## 编译与运行
 
 1. 在 **macOS + Xcode 15.0+**（推荐 Xcode 16+ / iOS 26 SDK 以获得 Liquid Glass）打开 `EnergyLedger.xcodeproj`。

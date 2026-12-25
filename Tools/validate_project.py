@@ -8,6 +8,7 @@
 - 资源（颜色集 / AppIcon / Info.plist / Entitlements）检查
 - --self-test：在临时副本上逐条注入缺陷，证明每条断言真的能 FAIL（反面开关）
 """
+import hashlib
 import json
 import os
 import re
@@ -367,7 +368,8 @@ def run_checks(root):
           and "verificationStatus: autoPosted ? .confirmed : .needsReview" in tx_service
           and "let resolvedType: TransactionType = rawType == .unknown && effectiveAmount != nil ? .expense : rawType" in tx_service
           and 'let resolvedMerchant = parsed.merchant ?? "未知商户"' in tx_service
-          and "NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)" in tx_service
+          and ("NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)" in tx_service
+               or "NotificationCenter.postLedgerDidChange()" in tx_service)
           and "enum ImportOutcome" in tx_service and "case needsReview(Transaction)" in tx_service,
           "amount-valid auto post; unknown direction defaults to expense; needsReview only for missing amount / pending")
     parser_src = src("Services/TransactionParser.swift")
@@ -459,9 +461,9 @@ def run_checks(root):
           "dashboard observes ledger changes, day change and foreground activation")
     check("2.4 transactions top daily summary card removed; daily totals live in date headers",
           all(token in tx_vm for token in [
-              "expense: daySummary.totalExpense", "income: daySummary.totalIncome",
-              "FinanceCalculationService.dayInterval(for: day, calendar: calendar)",
-              "FinanceCalculationService.summary(", "showsDailyTotals"])
+              "let dayTotals = dailyTotals[day]", "expense: dayTotals?.expense ?? 0",
+              "income: dayTotals?.income ?? 0", "showsDailyTotals: true",
+              "FinanceCalculationService.calculateRangeSummary(", "dailyTotals = cache.dailyTotals"])
           and all(token in tx_view for token in [
               "sectionHeader(section)", "section.expense", "section.income",
               "section.showsDailyTotals", "收入 \\(MoneyFormatter.string(section.income))",
@@ -475,8 +477,10 @@ def run_checks(root):
     check("2.4 unified finance service drives dashboard/transactions daily totals/statistics/budget",
           all("FinanceCalculationService" in src(rel) for rel in [
               "ViewModels/DashboardViewModel.swift", "ViewModels/TransactionViewModel.swift",
-              "ViewModels/BudgetViewModel.swift", "Services/StatisticsService.swift"])
-          and "FinanceCalculationService.summary(" in tx_vm
+              "ViewModels/BudgetViewModel.swift", "Services/StatisticsService.swift",
+              "ViewModels/StatisticsViewModel.swift"])
+          and "FinanceCalculationService.calculateRangeSummary(" in tx_vm
+          and "FinanceCalculationService.dailyTotals(" in src("Data/LedgerDataCache.swift")
           and "StatisticsService.sevenDayPoints(" in dash_vm,
           "single source of truth across home trend, date headers, statistics and budget")
     v24_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV24Tests.swift")
@@ -694,7 +698,7 @@ def run_checks(root):
               "try context.save()", "context.rollback()",
               "throw BackupError.restoreFailed(",
               "settingsRestored = snapshot.settings.apply(to: defaults)",
-              "NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)"]),
+              "NotificationCenter.postLedgerDidChange()"]),
           "delete-rebuild replace with safety backup; UUID/identifier/month/budget/rule dedup merge")
     check("2.5 restore report re-verifies counts, relations, statistics and budget rebuild",
           all(token in restore_service for token in [
@@ -905,6 +909,135 @@ def run_checks(root):
           and "<key>UIFileSharingEnabled</key>" in info_text
           and "<key>LSSupportsOpeningDocumentsInPlace</key>" in info_text,
           "EnergyLedgerUITests target + ui-verify step copies real fixture into app Documents and drives UIDocumentPicker")
+    # ===== 2.7 性能 / 校园卡 OCR / 柱顶金额 / 统计详情汇总 =====
+    check("2.7 unified finance APIs exist (daily/weekly/monthly/yearly/rolling-7d/statistics-range)",
+          all(token in finance for token in [
+              "struct FinanceRangeSummary", "struct FinanceDailyExpense", "struct DailyFinanceTotals",
+              "static func calculateRangeSummary(",
+              "static func calculateDailySummary(",
+              "static func calculateWeeklySummary(",
+              "static func calculateMonthlySummary(",
+              "static func calculateYearlySummary(",
+              "static func calculateStatisticsRangeSummary(",
+              "static func calculateRollingSevenDayExpenses(",
+              "static func dailyTotals("])
+          and "net: income - netExpense" in finance
+          and "return (0..<7).map { offset in" in finance,
+          "FinanceCalculationService single source for daily/weekly/monthly/yearly/7-day/statistics range")
+    tx_repo = src("Data/TransactionRepository.swift")
+    cache_src = src("Data/LedgerDataCache.swift")
+    perf_src = src("Services/LedgerPerformance.swift")
+    formatters_src = src("Services/LedgerFormatters.swift")
+    money_src = src("Services/MoneyFormatter.swift")
+    check("2.7 transaction list uses current-month first page + 60-item history paging + batched cache",
+          all(token in tx_vm for token in [
+              "static let pageSize = 60", "func loadNextPage()", "hasMoreHistory",
+              "LedgerDataCache.shared.loadIfNeeded(context:", "TransactionRepository.fetchRange(month",
+              "TransactionRepository.fetchPage(before:", "TransactionRepository.hasAny(before:",
+              "dailyTotals[day]", "categoryByID[", "LedgerPerformance.begin(.transactionRefresh)"])
+          and all(token in tx_repo for token in [
+              "static func fetchRange(", "static func fetchPage(before cursor: Date",
+              "static func fetchDay(", "static func hasAny(before cursor: Date", "#Predicate<Transaction>"])
+          and all(token in cache_src for token in [
+              "final class LedgerDataCache", "enum LedgerDataVersion", "static func postLedgerDidChange()",
+              "func loadIfNeeded(context:", "cachedContext === context", "func invalidate()"])
+          and all(token in tx_view for token in [
+              "vm.hasMoreHistory", "vm.loadNextPage()", "加载更早账单", "onAppear { vm.loadNextPage() }"])
+          and "DateFormatter()" not in tx_vm and "ISO8601DateFormatter" not in tx_vm
+          and all(token in formatters_src for token in ["enum LedgerFormatters", "monthDayWeekday", "isoDay", "static func dayID("])
+          and "private static let amountFormatter: NumberFormatter" in money_src
+          and all(token in perf_src for token in [
+              "OSSignposter", "enum Interval: StaticString", "transactionInitial", "transactionRefresh",
+              "transactionPage", "cacheReload", "campusOCR", "campusIngest"])
+          and "LedgerPerformance.begin(.cacheReload)" in cache_src,
+          "Predicate fetchRange/fetchPage + LedgerDataCache + shared formatters + OSSignposter")
+    campus_src = src("Services/CampusCardOCRService.swift")
+    photo_booking_src = src("Views/Transactions/PhotoBookkeepingView.swift")
+    campus_fixture = os.path.join(root, "Tests", "Fixtures", "campus_card_7.png")
+    campus_fixture_ok = False
+    if os.path.isfile(campus_fixture) and os.path.getsize(campus_fixture) > 100_000:
+        with open(campus_fixture, "rb") as f:
+            raw_fixture = f.read()
+        # 用户提供的截图文件扩展名为 .png，实际容器为 JPEG（\xff\xd8\xff）；两种图片魔数都接受
+        campus_fixture_ok = ((raw_fixture[:8] == b"\x89PNG\r\n\x1a\n" or raw_fixture[:3] == b"\xff\xd8\xff")
+                             and hashlib.sha256(raw_fixture).hexdigest() ==
+                             "4e8b23826a4f6f6f4bc117988531454f2821a1d849c9c96a2d1b24e2d2d8535a")
+    check("2.7 CampusCardOCRService splits multi-transaction campus card screenshots by coordinates",
+          all(token in campus_src for token in [
+              "enum CampusCardOCRService", "struct CampusCardRecord", "struct CampusCardRecognitionResult",
+              "enum PhotoImportContentKind", "enum PhotoRecognitionTarget", "enum PhotoImportKindDetector",
+              "static func looksLikeCampusCard", "static func scanAmount(", "boundingBox",
+              "merchantBlacklist", "卡账户", "扫码支付", "代扣代缴", "OCRService.recognize(imageData: imageData)",
+              "func drafts(imageHash", "sourceKind: .campusCard"])
+          and "case campusCard" in campus_src
+          and "VNRecognizeTextRequest" in src("Services/OCRService.swift")
+          and all(token in photo_booking_src for token in [
+              "PhotoRecognitionTarget.allCases", "recognitionTargetCard", "PhotoImportKindDetector.detect(lines: lines)",
+              "processCampusCard(", "TransactionIngestionService.ingest(drafts",
+              "CampusCardOCRService.recognize(lines: lines"])
+          and all(token in tx_model for token in ["case campusCard", "校园卡识别"])
+          and all(token in src("Services/TransactionDraft.swift") for token in [
+              "if let identifier = draft.transactionIdentifier, !identifier.isEmpty",
+              "$0.transactionIdentifier == identifier"])
+          and campus_fixture_ok,
+          "Vision OCR + coordinate band parsing + batch ingest + dedupe by date/time/amount/merchant/direction")
+    check("2.7 chart bars annotate exact Decimal totals on top (zero days show ¥0.00)",
+          all(token in src("Services/StatisticsService.swift") for token in [
+              "let expenseDecimal: Decimal", "let incomeDecimal: Decimal",
+              "var expenseLabel: String { MoneyFormatter.string(expenseDecimal) }"])
+          and all(token in dash_view for token in [
+              ".annotation(position: .top", "Text(point.expenseLabel)", ".minimumScaleFactor(0.45)",
+              "let yMax = max(1.0, maxExpense * 1.32)", ".chartYScale(domain: 0...yMax)",
+              ".chartPlotStyle", "height: 158"])
+          and "StatisticsService.sevenDayPoints(" in dash_vm
+          and "expenseLabel" in src("Services/StatisticsService.swift"),
+          "BarMark annotation shows MoneyFormatter amount above every bar without clipping")
+    stats_view_src = src("Views/Statistics/StatisticsView.swift")
+    stats_vm_src = src("ViewModels/StatisticsViewModel.swift")
+    dash_vm_src = src("ViewModels/DashboardViewModel.swift")
+    check("2.7 statistics drilldown shows range expense/income/net summary matching the listed bills",
+          all(token in stats_view_src for token in [
+              "var summary: FinanceRangeSummary? = nil", "summaryMetric(title: \"总支出\"",
+              "summaryMetric(title: \"总收入\"", "title: \"净结余\"", "summary?.totalExpense ?? 0",
+              "summary?.totalIncome ?? 0", "summary?.net ?? 0", "drilldown-range-title",
+              "summary: vm.drilldownSummary", " · 收支详情"])
+          and all(token in stats_vm_src for token in [
+              "@Published var drilldownSummary: FinanceRangeSummary?",
+              "drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary(",
+              "FinanceCalculationService.weekRange(for: anchorDate",
+              "FinanceCalculationService.monthRange(for: anchorDate",
+              "FinanceCalculationService.closedRange(",
+              "FinanceCalculationService.monthInterval(for: point.start",
+              "drilldownRange = range"])
+          and all(token in dash_vm_src for token in [
+              "@Published var drilldownSummary: FinanceRangeSummary?",
+              "drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary("])
+          and "summary: vm.drilldownSummary" in dash_view,
+          "whole natural day/week/month/year-month range + identical range for summary and list")
+    v27_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV27Tests.swift")
+    v27_text = open(v27_tests, encoding="utf-8").read() if os.path.isfile(v27_tests) else ""
+    required_v27 = [
+        "testCampusCardRealScreenshotRecognizesSevenTransactionsAndTotals",
+        "testCampusCardPersistsSevenBillsIntoDatabaseAndAppearsInLedgerList",
+        "testCampusCardNeverTreatsBalanceOrWindowDigitsAsAmount",
+        "testCampusCardIncomeAndBlacklistedAccountWords",
+        "testCampusCardDedupeKeepsSameMerchantAmountAtDifferentTimes",
+        "testPhotoImportKindDetectorDistinguishesCampusCardFromOtherScreenshots",
+        "testRollingSevenDayExpensesReturnSevenNaturalDaysWithLabels",
+        "testDashboardTrendPointLabelsUseUnifiedFinanceAmounts",
+        "testStatisticsTapDrilldownUsesWholeRangeSummaryMatchingList",
+        "testTransactionListPagesSixtyAtATimeAndCacheHitSkipsReload",
+        "testLedgerCacheInvalidatesAfterIngestAndDelete",
+        "testTransactionListPerformanceBeforeAfterFor1000And5000Records",
+    ]
+    check("2.7 test suite covers campus OCR real screenshot, chart labels, drilldown summary and paging performance",
+          all(f"func {name}" in v27_text for name in required_v27)
+          and "campus_card_7.png" in v27_text
+          and "25.55" in v27_text
+          and "14.00" in v27_text and "11.55" in v27_text
+          and "oldStart" in v27_text and "coldStart" in v27_text
+          and "warmDuration" in v27_text and "V27_PERF" in v27_text,
+          "BookkeepingV27Tests (real campus card fixture + 1000/5000 before/after timing)")
     return checks
 
 
@@ -1010,6 +1143,39 @@ def self_test():
          "2.5.1 real legacy JSON tests cover selection, staging, field parity, restore and error tiers"),
         ("2.5.1 simulator UI picker test removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerUITests", "DocumentPickerImportUITests.swift")),
          "2.5.1 simulator UI test drives the real document picker on the real legacy JSON"),
+        # ===== 2.7 反面探针 =====
+        ("2.7 rolling seven-day API removed", lambda r: _replace(r, f"{APP}/Services/FinanceCalculationService.swift",
+            "static func calculateRollingSevenDayExpenses(", "static func legacyRollingExpenses("),
+         "2.7 unified finance APIs exist (daily/weekly/monthly/yearly/rolling-7d/statistics-range)"),
+        ("2.7 statistics range summary bypassed", lambda r: _replace(r, f"{APP}/Services/FinanceCalculationService.swift",
+            "static func calculateStatisticsRangeSummary(", "static func legacyStatisticsRange("),
+         "2.7 unified finance APIs exist (daily/weekly/monthly/yearly/rolling-7d/statistics-range)"),
+        ("2.7 paging page size reverted", lambda r: _replace(r, f"{APP}/ViewModels/TransactionViewModel.swift",
+            "static let pageSize = 60", "static let pageSize = 20_000"),
+         "2.7 transaction list uses current-month first page + 60-item history paging + batched cache"),
+        ("2.7 ledger cache context identity check removed", lambda r: _replace(r, f"{APP}/Data/LedgerDataCache.swift",
+            "cachedContext === context", "true"),
+         "2.7 transaction list uses current-month first page + 60-item history paging + batched cache"),
+        ("2.7 ledger cache invalidation removed", lambda r: _replace(r, f"{APP}/Data/LedgerDataCache.swift",
+            "func invalidate()", "func dropAll()"),
+         "2.7 transaction list uses current-month first page + 60-item history paging + batched cache"),
+        ("2.7 campus card OCR service removed", lambda r: _replace(r, f"{APP}/Services/CampusCardOCRService.swift",
+            "enum CampusCardOCRService", "enum LegacyCampusParser"),
+         "2.7 CampusCardOCRService splits multi-transaction campus card screenshots by coordinates"),
+        ("2.7 photo flow drops auto content detection", lambda r: _replace(r, f"{APP}/Views/Transactions/PhotoBookkeepingView.swift",
+            "PhotoImportKindDetector.detect(lines: lines)", "PhotoImportContentKind.paymentScreenshot"),
+         "2.7 CampusCardOCRService splits multi-transaction campus card screenshots by coordinates"),
+        ("2.7 real campus card fixture removed", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "campus_card_7.png")),
+         "2.7 CampusCardOCRService splits multi-transaction campus card screenshots by coordinates"),
+        ("2.7 bar top amount annotation removed", lambda r: _replace(r, f"{APP}/Views/Dashboard/DashboardView.swift",
+            ".annotation(position: .top, alignment: .center, spacing: 2)", ".annotation(position: .bottom, alignment: .center, spacing: 2)"),
+         "2.7 chart bars annotate exact Decimal totals on top (zero days show ¥0.00)"),
+        ("2.7 drilldown summary header removed", lambda r: _replace(r, f"{APP}/Views/Statistics/StatisticsView.swift",
+            'summaryMetric(title: "总支出", value: summary?.totalExpense ?? 0, color: AppTheme.expenseRed)',
+            'metricRow(title: "合计", value: 0)'),
+         "2.7 statistics drilldown shows range expense/income/net summary matching the listed bills"),
+        ("2.7 v27 test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV27Tests.swift")),
+         "2.7 test suite covers campus OCR real screenshot, chart labels, drilldown summary and paging performance"),
         # ===== 2.4 反面探针 =====
         ("home trend reverts to single-day bucket", lambda r: _replace(r, f"{APP}/ViewModels/DashboardViewModel.swift",
             "StatisticsService.sevenDayPoints(transactions: all, endingOn: now, calendar: calendar)",
@@ -1039,10 +1205,10 @@ def self_test():
             "\nprivate let v24ProbeSummary = dailySummaryCard\n"),
          "2.4 transactions top daily summary card removed; daily totals live in date headers"),
         ("date header totals hardcoded to zero", lambda r: _replace(r, f"{APP}/ViewModels/TransactionViewModel.swift",
-            "expense: daySummary.totalExpense", "expense: 0"),
+            "expense: dayTotals?.expense ?? 0", "expense: 0"),
          "2.4 transactions top daily summary card removed; daily totals live in date headers"),
         ("date header totals bypass finance service", lambda r: _replace(r, f"{APP}/ViewModels/TransactionViewModel.swift",
-            "FinanceCalculationService.summary(", "LegacyDayTotals("),
+            "FinanceCalculationService.calculateRangeSummary(", "LegacyDayTotals("),
          "2.4 unified finance service drives dashboard/transactions daily totals/statistics/budget"),
         ("2.4 test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV24Tests.swift")),
          "2.4 test suite covers seven-day trend, tap drilldown, refresh and date-header totals"),

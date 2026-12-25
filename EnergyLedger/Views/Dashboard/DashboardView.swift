@@ -45,7 +45,12 @@ struct DashboardView: View {
             }
             .sheet(isPresented: $showSettings) { SettingsView(settings: settings) }
             .sheet(isPresented: $showTrendDrilldown) {
-                TransactionDrilldownSheet(title: vm.drilldownTitle, transactions: vm.drilldownTransactions, categories: vm.categories)
+                TransactionDrilldownSheet(
+                    title: vm.drilldownTitle,
+                    transactions: vm.drilldownTransactions,
+                    categories: vm.categories,
+                    summary: vm.drilldownSummary
+                )
             }
             .refreshable {
                 vm.refresh()
@@ -228,21 +233,37 @@ struct DashboardView: View {
     private var trendCard: some View {
         let maxExpense = vm.points.map(\.expense).max() ?? 0
         let hasAnyExpense = maxExpense > 0
-        let yMax = max(1.0, maxExpense * 1.18)
+        // 为柱顶金额标签预留纵向空间（最高柱上方留出约 32% 余量），避免标签被图表边界裁切
+        let yMax = max(1.0, maxExpense * 1.32)
         let labels = vm.points.map(\.label)
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("近 7 日消费趋势").font(.headline).foregroundStyle(AppTheme.primaryText)
                 Spacer()
-                Text("真实支出").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                Text("每日支出（柱顶金额）").font(.caption2).foregroundStyle(AppTheme.secondaryText)
             }
             Chart(vm.points) { point in
                 BarMark(x: .value("日期", point.label), y: .value("支出", point.expense))
                     .foregroundStyle(AppTheme.energyBlue)
                     .cornerRadius(5)
+                    .annotation(position: .top, alignment: .center, spacing: 2) {
+                        // 每根柱子正上方直接显示当天总消费金额（含零消费 ¥0.00），始终可见、无需点击
+                        Text(point.expenseLabel)
+                            .font(.system(size: 8, weight: .semibold, design: .rounded))
+                            .foregroundStyle(point.expenseDecimal > 0 ? AppTheme.primaryText : AppTheme.secondaryText)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.45)
+                            .frame(maxWidth: 46)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("\(point.label) 支出 \(point.expenseLabel)")
+                    }
             }
             .chartXScale(domain: labels)
             .chartYScale(domain: 0...yMax)
+            .chartPlotStyle { plotArea in
+                plotArea.padding(.top, 2)
+            }
             .chartXAxis {
                 AxisMarks(values: labels) { value in
                     AxisValueLabel {
@@ -257,7 +278,7 @@ struct DashboardView: View {
                 }
             }
             .chartYAxis { AxisMarks(position: .leading) }
-            .frame(height: 142)
+            .frame(height: 158)
             .chartOverlay { proxy in
                 GeometryReader { geo in
                     if let plotAnchor = proxy.plotFrame {

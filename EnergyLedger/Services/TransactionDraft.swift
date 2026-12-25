@@ -51,32 +51,55 @@ enum TransactionIngestionService {
                 ? "未知商户"
                 : draft.merchant.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            // 去重：照片需「图片哈希 + 交易信息」同时一致；其余走单号 / 组合窗口
-            if let hash = draft.imageHash, !hash.isEmpty {
-                let normalized = CategoryClassifier.normalize(merchant)
-                if let dup = existing.first(where: {
-                    $0.screenshotHash == hash
-                        && $0.amount == amount
-                        && $0.type == type
-                        && CategoryClassifier.normalize($0.merchant) == normalized
-                }) {
-                    outcomes.append(.duplicate(dup, .screenshotHash))
+            // 去重：
+            // - 有唯一交易标识（如校园卡「日期+时间+金额+商户+方向」）时，只按标识判重，
+            //   不再用短时窗口合并同商户同金额——同一天两次 2.50 只要时间不同就必须保留两笔；
+            // - 照片/截图无标识时：图片哈希 + 交易信息同时一致才算重复，其余走单号 / 组合窗口。
+            if let identifier = draft.transactionIdentifier, !identifier.isEmpty {
+                if let dup = existing.first(where: { $0.transactionIdentifier == identifier }) {
+                    outcomes.append(.duplicate(dup, .transactionID))
                     continue
                 }
-            }
-            let candidate = DuplicateCandidate(
-                amount: amount,
-                merchant: merchant,
-                platform: draft.platform,
-                type: type,
-                transactionDate: draft.transactionDate,
-                transactionIdentifier: draft.transactionIdentifier,
-                screenshotHash: nil
-            )
-            if let dup = DuplicateDetector.isDuplicate(candidate: candidate, existing: existing, now: now),
-               let hit = existing.first(where: { $0.id == dup.transactionID }) {
-                outcomes.append(.duplicate(hit, dup.reason))
-                continue
+                if let hash = draft.imageHash, !hash.isEmpty {
+                    let normalized = CategoryClassifier.normalize(merchant)
+                    if let dup = existing.first(where: {
+                        $0.screenshotHash == hash
+                            && $0.amount == amount
+                            && $0.type == type
+                            && CategoryClassifier.normalize($0.merchant) == normalized
+                            && abs($0.transactionDate.timeIntervalSince(draft.transactionDate)) < 1
+                    }) {
+                        outcomes.append(.duplicate(dup, .screenshotHash))
+                        continue
+                    }
+                }
+            } else {
+                if let hash = draft.imageHash, !hash.isEmpty {
+                    let normalized = CategoryClassifier.normalize(merchant)
+                    if let dup = existing.first(where: {
+                        $0.screenshotHash == hash
+                            && $0.amount == amount
+                            && $0.type == type
+                            && CategoryClassifier.normalize($0.merchant) == normalized
+                    }) {
+                        outcomes.append(.duplicate(dup, .screenshotHash))
+                        continue
+                    }
+                }
+                let candidate = DuplicateCandidate(
+                    amount: amount,
+                    merchant: merchant,
+                    platform: draft.platform,
+                    type: type,
+                    transactionDate: draft.transactionDate,
+                    transactionIdentifier: draft.transactionIdentifier,
+                    screenshotHash: nil
+                )
+                if let dup = DuplicateDetector.isDuplicate(candidate: candidate, existing: existing, now: now),
+                   let hit = existing.first(where: { $0.id == dup.transactionID }) {
+                    outcomes.append(.duplicate(hit, dup.reason))
+                    continue
+                }
             }
 
             // 分类归一化：明确提示的分类（语音/照片语义）优先，其次统一分类器
@@ -140,7 +163,7 @@ enum TransactionIngestionService {
             if checkBudgetAlerts {
                 TransactionService.checkBudgetAlerts(context: context, now: now)
             }
-            NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
+            NotificationCenter.postLedgerDidChange()
         }
         return outcomes
     }

@@ -629,9 +629,12 @@ final class BookkeepingV22Tests: XCTestCase {
         XCTAssertEqual(vm.averageLabel, "当日支出")
         vm.select(point: vm.points[0])
         XCTAssertEqual(vm.drilldownTransactions.count, 3)
-        XCTAssertEqual(vm.drilldownTitle, "2026年12月24日 账单")
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月24日")
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "25.00"))
+        XCTAssertEqual(vm.drilldownSummary?.totalIncome, Decimal(string: "100.00"))
+        XCTAssertEqual(vm.drilldownSummary?.net, Decimal(string: "75.00"))
 
-        // 周（单击周四查看当天账单）
+        // 周：2.7 起单击任一天显示整个自然周（周一~周日）的账单与汇总，而不是单天
         vm.period = .week
         vm.refresh()
         XCTAssertEqual(vm.rangeTitle, "12月21日 - 12月27日")
@@ -640,22 +643,29 @@ final class BookkeepingV22Tests: XCTestCase {
         XCTAssertEqual(vm.summary?.totalIncome, Decimal(string: "100.00"))
         XCTAssertEqual(vm.averageLabel, "平均每日支出")
         vm.select(point: vm.points[3])
-        XCTAssertEqual(vm.drilldownTransactions.count, 3, "周四 12-24：支出 30、收入 100、退款 5")
-        XCTAssertEqual(vm.drilldownTitle, "12月24日 账单")
+        XCTAssertEqual(vm.drilldownTransactions.count, 5, "整周：12-21 的 50、12-23 的 20、12-24 的支出 30/收入 100/退款 5")
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月21日 - 12月27日")
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "95.00"))
+        XCTAssertEqual(vm.drilldownSummary?.totalIncome, Decimal(string: "100.00"))
+        XCTAssertEqual(vm.drilldownSummary?.net, Decimal(string: "5.00"))
         vm.select(point: vm.points[6])
-        XCTAssertTrue(vm.drilldownTransactions.isEmpty, "周日 12-27 没有交易")
+        XCTAssertEqual(vm.drilldownTransactions.count, 5, "单击周日同样查看整个自然周")
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月21日 - 12月27日")
 
-        // 月（单击 24 日查看当天）
+        // 月：单击 24 日显示整个自然月
         vm.period = .month
         vm.refresh()
         XCTAssertEqual(vm.rangeTitle, "2026年12月")
         XCTAssertEqual(vm.points.count, 31)
         XCTAssertEqual(vm.summary?.totalExpense, Decimal(string: "165.00"), "月内 95 + 12-28 的 70")
         vm.select(point: vm.points[23])
-        XCTAssertEqual(vm.drilldownTransactions.count, 3)
-        XCTAssertEqual(vm.drilldownTitle, "12月24日 账单")
+        XCTAssertEqual(vm.drilldownTransactions.count, 6)
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月")
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "165.00"))
+        XCTAssertEqual(vm.drilldownSummary?.totalIncome, Decimal(string: "100.00"))
+        XCTAssertEqual(vm.drilldownSummary?.net, Decimal(string: "-65.00"))
 
-        // 年（单击 12 月查看当月）
+        // 年：单击 12 月显示该月全部账单及汇总
         vm.period = .year
         vm.refresh()
         XCTAssertEqual(vm.rangeTitle, "2026年")
@@ -663,7 +673,9 @@ final class BookkeepingV22Tests: XCTestCase {
         XCTAssertEqual(vm.averageLabel, "月均消费")
         vm.select(point: vm.points[11])
         XCTAssertEqual(vm.drilldownTransactions.count, 6)
-        XCTAssertEqual(vm.drilldownTitle, "2026年12月 账单")
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月")
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "165.00"))
+        XCTAssertEqual(vm.drilldownSummary?.totalIncome, Decimal(string: "100.00"))
 
         // 分类下钻：当前周期内该分类账单（支出 + 关联退款）
         let share = try XCTUnwrap(vm.shares.first { $0.name == "餐饮美食" })
@@ -674,6 +686,9 @@ final class BookkeepingV22Tests: XCTestCase {
         vm.selectCategory(monthShare)
         XCTAssertEqual(vm.drilldownTransactions.count, 5, "12 月分类账单：支出 30、20、50、70 + 关联退款 5")
         XCTAssertTrue(vm.drilldownTitle.contains("餐饮美食"))
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "165.00"))
+        XCTAssertEqual(vm.drilldownSummary?.totalIncome, 0)
+        XCTAssertEqual(vm.drilldownSummary?.net, Decimal(string: "-165.00"))
 
         // 上一周期/下一周期
         vm.period = .day

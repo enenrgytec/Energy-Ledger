@@ -12,13 +12,6 @@ struct TransactionsView: View {
     @State private var showVoice = false
     @State private var photoMode: PhotoBookkeepingMode?
 
-    private let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "HH:mm"
-        return f
-    }()
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
@@ -218,13 +211,10 @@ struct TransactionsView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 if vm.useMonthFilter {
-                    let df = DateFormatter()
-                    let _ = df.dateFormat = "yyyy年M月"
-                    chip("月份：\(df.string(from: vm.selectedMonth))") { vm.useMonthFilter = false; vm.refresh() }
+                    chip("月份：\(LedgerFormatters.yearMonth.string(from: vm.selectedMonth))") { vm.useMonthFilter = false; vm.refresh() }
                 }
                 if vm.useDateRange {
-                    let df = DateFormatter()
-                    let _ = df.dateFormat = "M/d"
+                    let df = LedgerFormatters.shortMonthDay
                     chip("日期：\(df.string(from: vm.startDate)) - \(df.string(from: vm.endDate))") { vm.useDateRange = false; vm.refresh() }
                 }
             }
@@ -271,6 +261,24 @@ struct TransactionsView: View {
                 } header: {
                     sectionHeader(section)
                 }
+            }
+            // 历史分页哨兵：滚动到列表底部（历史边界）时自动加载上一批 60 条；短账本首屏会自动补齐
+            if vm.hasMoreHistory {
+                HStack(spacing: 8) {
+                    if vm.isLoadingMore {
+                        ProgressView().controlSize(.small)
+                        Text("正在加载更早账单…")
+                    } else {
+                        Text("加载更早账单")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(AppTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 10)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .onAppear { vm.loadNextPage() }
             }
         }
         .listStyle(.plain)
@@ -329,7 +337,7 @@ struct TransactionsView: View {
                             .background(Color.orange.opacity(0.12), in: Capsule())
                     }
                 }
-                Text("\(vm.categoryName(for: tx.categoryID) ?? "未分类") · \(timeFormatter.string(from: tx.transactionDate)) · \(tx.type.displayName)")
+                Text("\(vm.categoryName(for: tx.categoryID) ?? "未分类") · \(LedgerFormatters.hourMinute.string(from: tx.transactionDate)) · \(tx.type.displayName)")
                     .font(.caption)
                     .foregroundStyle(AppTheme.secondaryText)
                     .lineLimit(1)
@@ -396,6 +404,7 @@ struct TransactionFilterSheet: View {
                         Text("语音记账").tag(Optional(TransactionSourceKind.voice))
                         Text("Excel 导入").tag(Optional(TransactionSourceKind.excel))
                         Text("手动记账").tag(Optional(TransactionSourceKind.manual))
+                        Text("校园卡识别").tag(Optional(TransactionSourceKind.campusCard))
                     }
                 }
                 Section {

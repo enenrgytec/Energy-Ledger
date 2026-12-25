@@ -177,10 +177,10 @@ enum TransactionService {
                 NotificationService.postAutoBookSuccess(amount: amount, merchant: resolvedMerchant, category: classification.categoryName)
             }
             checkBudgetAlerts(context: context)
-            NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
+            NotificationCenter.postLedgerDidChange()
             return .posted(tx)
         }
-        NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
+        NotificationCenter.postLedgerDidChange()
         return .needsReview(tx)
     }
 
@@ -228,7 +228,7 @@ enum TransactionService {
             try context.save()
             learnIfNeeded(merchant: merchant, categoryID: input.categoryID, apply: input.applyRuleToFuture, context: context)
             checkBudgetAlerts(context: context)
-            NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
+            NotificationCenter.postLedgerDidChange()
             return tx
         }
 
@@ -253,14 +253,14 @@ enum TransactionService {
         try context.save()
         learnIfNeeded(merchant: merchant, categoryID: input.categoryID, apply: input.applyRuleToFuture, context: context)
         checkBudgetAlerts(context: context)
-        NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
+        NotificationCenter.postLedgerDidChange()
         return tx
     }
 
     static func delete(_ transaction: Transaction, context: ModelContext) throws {
         context.delete(transaction)
         try context.save()
-        NotificationCenter.default.post(name: .ledgerTransactionsDidChange, object: nil)
+        NotificationCenter.postLedgerDidChange()
     }
 
     private static func learnIfNeeded(merchant: String, categoryID: UUID?, apply: Bool, context: ModelContext) {

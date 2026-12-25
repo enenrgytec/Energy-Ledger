@@ -19,11 +19,17 @@ struct ChartPoint: Identifiable {
     let label: String
     let expense: Double
     let income: Double
+    /// 精确 Decimal 金额（首页柱顶金额标签与测试断言使用，避免 Double 舍入误差）。
+    let expenseDecimal: Decimal
+    let incomeDecimal: Decimal
     /// 该数据点覆盖的真实时间区间（含首尾毫秒），用于单击图表后精确筛选账单。
     let start: Date
     let end: Date
-    /// 点击该数据点后账单明细页的标题（日/周=当天、月=当天、年=当月）。
+    /// 点击该数据点后账单明细页的标题（日=当天、周=当天、月=当天、年=当月）。
     let drilldownTitle: String
+
+    /// 柱子上方金额标签，始终显示两位小数（无消费日期为 ¥0.00）。
+    var expenseLabel: String { MoneyFormatter.string(expenseDecimal) }
 }
 
 struct CategoryShare: Identifiable {
@@ -250,21 +256,21 @@ enum StatisticsService {
     }
 
     private static func point(for range: Range<Date>, label: String, id: String, drilldownTitle: String, counted: [Transaction]) -> ChartPoint {
-        var expense: Decimal = 0
-        var income: Decimal = 0
-        for t in counted where range.contains(t.transactionDate) {
-            switch t.type {
-            case .expense: expense += t.amount
-            case .refund: expense -= t.amount
-            case .income: income += t.amount
-            default: break
-            }
-        }
+        // 统一走 FinanceCalculationService：支出减退款（单点不小于 0）+ 仅收入，与日汇总/统计详情完全一致
+        let upper = max(range.lowerBound, range.upperBound.addingTimeInterval(-0.001))
+        let summary = FinanceCalculationService.calculateRangeSummary(
+            transactions: counted,
+            in: range.lowerBound...upper
+        )
+        let expense = summary.totalExpense
+        let income = summary.totalIncome
         return ChartPoint(
             id: id,
             label: label,
-            expense: max(0, NSDecimalNumber(decimal: expense).doubleValue),
+            expense: NSDecimalNumber(decimal: expense).doubleValue,
             income: NSDecimalNumber(decimal: income).doubleValue,
+            expenseDecimal: expense,
+            incomeDecimal: income,
             start: range.lowerBound,
             end: range.upperBound.addingTimeInterval(-0.001),
             drilldownTitle: drilldownTitle

@@ -24,6 +24,9 @@ final class StatisticsViewModel: ObservableObject {
     @Published var calendarCells: [DailySpendCell] = []
     @Published var drilldownTransactions: [Transaction] = []
     @Published var drilldownTitle: String = ""
+    /// 详情页顶部汇总：与 drilldownTransactions 使用完全相同的日期范围，统一由 FinanceCalculationService 计算
+    @Published var drilldownSummary: FinanceRangeSummary?
+    @Published var drilldownRange: ClosedRange<Date>?
 
     private var context: ModelContext?
     private var allTransactions: [Transaction] = []
@@ -109,16 +112,50 @@ final class StatisticsViewModel: ObservableObject {
         refresh()
     }
 
-    /// 单击图表某一点：按该点真实时间区间筛出账单（日=当天、周=当天、月=当天、年=当月）。
+    /// 单击图表某一点：进入对应时间范围的完整账单详情，顶部显示该范围总支出 / 总收入 / 净结余。
+    /// 口径：
+    /// - 日统计：当天全部账单（00:00 至次日 00:00 前）；
+    /// - 周统计：整个自然周（周一至周日）；
+    /// - 月统计：整个自然月；
+    /// - 年统计：点击某个月的柱子 → 该月全部账单；
+    /// - 自定义：该柱子覆盖的区间。
+    /// 顶部汇总与下方列表使用同一个 range，统一走 FinanceCalculationService。
     func select(point: ChartPoint) {
-        let valid = allTransactions.filter {
-            $0.hasAmount && $0.status != .failed && $0.status != .pending
+        let calendar = Calendar.current
+        let range: ClosedRange<Date>
+        let title: String
+        switch period {
+        case .day:
+            range = FinanceCalculationService.dayRange(for: anchorDate, calendar: calendar)
+            title = LedgerFormatters.yearMonthDay.string(from: anchorDate)
+        case .week:
+            range = FinanceCalculationService.weekRange(for: anchorDate, calendar: calendar)
+            let interval = FinanceCalculationService.weekInterval(for: anchorDate, calendar: calendar)
+            let weekEnd = interval.end.addingTimeInterval(-0.001)
+            title = "\(LedgerFormatters.yearMonthDay.string(from: interval.start)) - \(LedgerFormatters.monthDay.string(from: weekEnd))"
+        case .month:
+            range = FinanceCalculationService.monthRange(for: anchorDate, calendar: calendar)
+            title = LedgerFormatters.yearMonth.string(from: anchorDate)
+        case .year:
+            range = FinanceCalculationService.closedRange(
+                FinanceCalculationService.monthInterval(for: point.start, calendar: calendar)
+            )
+            title = LedgerFormatters.yearMonth.string(from: point.start)
+        case .custom:
+            range = point.start...point.end
+            title = point.drilldownTitle
         }
-        let range = point.start...point.end
-        drilldownTransactions = valid
-            .filter { range.contains($0.transactionDate) }
-            .sorted { $0.transactionDate > $1.transactionDate }
-        drilldownTitle = point.drilldownTitle
+        drilldownRange = range
+        let valid = allTransactions.filter {
+            $0.hasAmount && $0.status != .failed && $0.status != .pending && range.contains($0.transactionDate)
+        }
+        drilldownTransactions = valid.sorted { $0.transactionDate > $1.transactionDate }
+        drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary(
+            transactions: allTransactions,
+            in: range,
+            calendar: calendar
+        )
+        drilldownTitle = title
     }
 
     /// 单击分类饼图/分类行：显示当前周期内该分类账单（含关联退款）。
@@ -134,7 +171,14 @@ final class StatisticsViewModel: ObservableObject {
         }
         var merged: [UUID: Transaction] = [:]
         for tx in direct + linkedRefunds { merged[tx.id] = tx }
-        drilldownTransactions = merged.values.sorted { $0.transactionDate > $1.transactionDate }
+        let list = merged.values.sorted { $0.transactionDate > $1.transactionDate }
+        drilldownTransactions = list
+        drilldownRange = currentRange
+        drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary(
+            transactions: list,
+            in: Date.distantPast...Date.distantFuture,
+            calendar: .current
+        )
         drilldownTitle = "\(share.name) · \(rangeTitle)"
     }
 
@@ -149,13 +193,12 @@ final class StatisticsViewModel: ObservableObject {
         for index in 0..<mondayBasedWeekday {
             cells.append(DailySpendCell(id: "pad-\(index)", date: nil, day: 0, expense: 0, isInMonth: false))
         }
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "zh_CN")
-        df.dateFormat = "yyyy-MM-dd"
+        // 单次遍历生成整月每日支出（替代 31 次「每天扫全部账单」）
+        let dailyTotals = FinanceCalculationService.dailyTotals(transactions: allTransactions, calendar: calendar)
         for day in dayRange {
             guard let date = calendar.date(byAdding: .day, value: day - 1, to: first) else { continue }
-            let expense = StatisticsService.dailyExpense(transactions: allTransactions, day: date, calendar: calendar)
-            cells.append(DailySpendCell(id: df.string(from: date), date: date, day: day, expense: expense, isInMonth: true))
+            let expense = dailyTotals[calendar.startOfDay(for: date)]?.expense ?? 0
+            cells.append(DailySpendCell(id: LedgerFormatters.isoDay.string(from: date), date: date, day: day, expense: expense, isInMonth: true))
         }
         return cells
     }

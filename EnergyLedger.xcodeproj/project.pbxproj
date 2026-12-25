@@ -11,6 +11,7 @@
 		2F769C841C181460039C03C2 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D1475DD91FDDDC2D8F8BE2; };
 		1E99E1CFFF44ADA38EC6FD5B /* EnergyLedgerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC773DFD2776BDC0929DF520; };
 		D982436108A6C965C40AC78B /* CategoryRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = E85978F71B59C8607171A382; };
+		2DB4A6EE790B1B710C4B9745 /* LedgerDataCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC8CF70E88001C6F59305F90; };
 		16A04BBC9A4737161BAFE808 /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 136FE52FEBE79443DB6F0E50; };
 		BA9884DA8C8AAA83A396A7F3 /* TransactionRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835529368FFB6BCEA69BFBB4; };
 		10F89BD271E597CE6845C02F /* EnergyAppShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EAD4A86DDC18A56D3E7BD3C; };
@@ -29,6 +30,7 @@
 		3361B8101E71ED45B1FF7277 /* BackupService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D719A2EEE3139C7D13957A9B; };
 		B2C4A74DE570B0C154F6C7A6 /* JSONImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F56B11279CED8CD46B8CA2; };
 		90125D4743DE62F434D45539 /* LegacyJSONMigrationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF4E64AB1D6EDC3C25E702A6; };
+		B3ED6D563E3CB4E94DD6377F /* CampusCardOCRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80CC23A79F13D73B9CD17B2B; };
 		529F7F885D67F8EF3CF5DE28 /* CategoryClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDF86B953A449339F4A6BDD1; };
 		A101CF99DB3BAC9203B2CA40 /* DuplicateDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C9F11B9356493B3694D1145; };
 		7FD43CB3DFEDFE71AC7E52A0 /* ExcelImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74F1DD28F780260B9B982D7C; };
@@ -36,6 +38,8 @@
 		3C58AF0793FC9EDAABD19903 /* ExportImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2D8F43B272EE4C0DA85ABB; };
 		DFBA8537DDD49FA0A25155DC /* FinanceCalculationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBB377B165BC56D3A8F2D46D; };
 		B13A2D3417A5FEBB2F24C4E7 /* ImageTransactionRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0077E955DC9479922E35D57A; };
+		DF098AAAD8D6D2DA88A513AB /* LedgerFormatters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3901EAE36BD982EEF685F5B1; };
+		9B52554BAECBFB9CD7F2DC42 /* LedgerPerformance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0DCD0E61100AB0D63643005; };
 		C8A1CD04A4B4B5486FD0DA2D /* MerchantExtractionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29AE6E2896E4922654CDC71; };
 		C215B9B8F2E520C1C13E983C /* MerchantRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D516ACA375DE94B537AD2248; };
 		B922452EAB387FAC3F51A5F2 /* MoneyFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 391EE6CFF125E6736CA45E86; };
@@ -86,6 +90,7 @@
 		220648789E2D7AE1E388B0F3 /* BookkeepingV24Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23BCFBFD3C315B6A1C3434DF; };
 		FA3523F4E916967281450495 /* BookkeepingV251Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47063EADDD88D16F18822629; };
 		C6B37D386DB77F11C5756358 /* BookkeepingV25Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8AF525B4F479E1B0C4CBCE5; };
+		EA8E39A2C268C2CB876827B9 /* BookkeepingV27Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACB542EB93F6CD32737E464A; };
 		CE843C8F1D04D2607A055AAD /* ClassificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6853323A7D2D4D767CD19F7; };
 		6A34EE90991CC37C523DA386 /* ConfidenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCBEB6E72393E9FBF7EA1D76; };
 		55D4E25B5C0534041C179634 /* DirectionAndMerchantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132A7B414A19A4E6AA902410; };
@@ -129,6 +134,7 @@
 		F0D1475DD91FDDDC2D8F8BE2 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppTheme.swift"; sourceTree = "<group>"; };
 		EC773DFD2776BDC0929DF520 /* EnergyLedgerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EnergyLedgerApp.swift"; sourceTree = "<group>"; };
 		E85978F71B59C8607171A382 /* CategoryRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CategoryRepository.swift"; sourceTree = "<group>"; };
+		EC8CF70E88001C6F59305F90 /* LedgerDataCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LedgerDataCache.swift"; sourceTree = "<group>"; };
 		136FE52FEBE79443DB6F0E50 /* PersistenceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PersistenceController.swift"; sourceTree = "<group>"; };
 		835529368FFB6BCEA69BFBB4 /* TransactionRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionRepository.swift"; sourceTree = "<group>"; };
 		3EAD4A86DDC18A56D3E7BD3C /* EnergyAppShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EnergyAppShortcuts.swift"; sourceTree = "<group>"; };
@@ -147,6 +153,7 @@
 		D719A2EEE3139C7D13957A9B /* BackupService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupService.swift"; sourceTree = "<group>"; };
 		14F56B11279CED8CD46B8CA2 /* JSONImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "JSONImportService.swift"; sourceTree = "<group>"; };
 		AF4E64AB1D6EDC3C25E702A6 /* LegacyJSONMigrationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LegacyJSONMigrationService.swift"; sourceTree = "<group>"; };
+		80CC23A79F13D73B9CD17B2B /* CampusCardOCRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CampusCardOCRService.swift"; sourceTree = "<group>"; };
 		EDF86B953A449339F4A6BDD1 /* CategoryClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CategoryClassifier.swift"; sourceTree = "<group>"; };
 		6C9F11B9356493B3694D1145 /* DuplicateDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DuplicateDetector.swift"; sourceTree = "<group>"; };
 		74F1DD28F780260B9B982D7C /* ExcelImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExcelImportService.swift"; sourceTree = "<group>"; };
@@ -154,6 +161,8 @@
 		DE2D8F43B272EE4C0DA85ABB /* ExportImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExportImportService.swift"; sourceTree = "<group>"; };
 		FBB377B165BC56D3A8F2D46D /* FinanceCalculationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FinanceCalculationService.swift"; sourceTree = "<group>"; };
 		0077E955DC9479922E35D57A /* ImageTransactionRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImageTransactionRecognitionService.swift"; sourceTree = "<group>"; };
+		3901EAE36BD982EEF685F5B1 /* LedgerFormatters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LedgerFormatters.swift"; sourceTree = "<group>"; };
+		A0DCD0E61100AB0D63643005 /* LedgerPerformance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LedgerPerformance.swift"; sourceTree = "<group>"; };
 		A29AE6E2896E4922654CDC71 /* MerchantExtractionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MerchantExtractionService.swift"; sourceTree = "<group>"; };
 		D516ACA375DE94B537AD2248 /* MerchantRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MerchantRecognitionService.swift"; sourceTree = "<group>"; };
 		391EE6CFF125E6736CA45E86 /* MoneyFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MoneyFormatter.swift"; sourceTree = "<group>"; };
@@ -204,6 +213,7 @@
 		23BCFBFD3C315B6A1C3434DF /* BookkeepingV24Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV24Tests.swift"; sourceTree = "<group>"; };
 		47063EADDD88D16F18822629 /* BookkeepingV251Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV251Tests.swift"; sourceTree = "<group>"; };
 		B8AF525B4F479E1B0C4CBCE5 /* BookkeepingV25Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV25Tests.swift"; sourceTree = "<group>"; };
+		ACB542EB93F6CD32737E464A /* BookkeepingV27Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV27Tests.swift"; sourceTree = "<group>"; };
 		F6853323A7D2D4D767CD19F7 /* ClassificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ClassificationTests.swift"; sourceTree = "<group>"; };
 		BCBEB6E72393E9FBF7EA1D76 /* ConfidenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ConfidenceTests.swift"; sourceTree = "<group>"; };
 		132A7B414A19A4E6AA902410 /* DirectionAndMerchantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DirectionAndMerchantTests.swift"; sourceTree = "<group>"; };
@@ -295,6 +305,7 @@
 			isa = PBXGroup;
 			children = (
 				E85978F71B59C8607171A382 /* CategoryRepository.swift */,
+				EC8CF70E88001C6F59305F90 /* LedgerDataCache.swift */,
 				136FE52FEBE79443DB6F0E50 /* PersistenceController.swift */,
 				835529368FFB6BCEA69BFBB4 /* TransactionRepository.swift */,
 			);
@@ -339,6 +350,7 @@
 			children = (
 				9A235DCCE431AF5AABC658C8 /* Backup */,
 				6C4F84642701A471A4EF3716 /* XLSX */,
+				80CC23A79F13D73B9CD17B2B /* CampusCardOCRService.swift */,
 				EDF86B953A449339F4A6BDD1 /* CategoryClassifier.swift */,
 				6C9F11B9356493B3694D1145 /* DuplicateDetector.swift */,
 				74F1DD28F780260B9B982D7C /* ExcelImportService.swift */,
@@ -346,6 +358,8 @@
 				DE2D8F43B272EE4C0DA85ABB /* ExportImportService.swift */,
 				FBB377B165BC56D3A8F2D46D /* FinanceCalculationService.swift */,
 				0077E955DC9479922E35D57A /* ImageTransactionRecognitionService.swift */,
+				3901EAE36BD982EEF685F5B1 /* LedgerFormatters.swift */,
+				A0DCD0E61100AB0D63643005 /* LedgerPerformance.swift */,
 				A29AE6E2896E4922654CDC71 /* MerchantExtractionService.swift */,
 				D516ACA375DE94B537AD2248 /* MerchantRecognitionService.swift */,
 				391EE6CFF125E6736CA45E86 /* MoneyFormatter.swift */,
@@ -514,6 +528,7 @@
 				23BCFBFD3C315B6A1C3434DF /* BookkeepingV24Tests.swift */,
 				47063EADDD88D16F18822629 /* BookkeepingV251Tests.swift */,
 				B8AF525B4F479E1B0C4CBCE5 /* BookkeepingV25Tests.swift */,
+				ACB542EB93F6CD32737E464A /* BookkeepingV27Tests.swift */,
 				F6853323A7D2D4D767CD19F7 /* ClassificationTests.swift */,
 				BCBEB6E72393E9FBF7EA1D76 /* ConfidenceTests.swift */,
 				132A7B414A19A4E6AA902410 /* DirectionAndMerchantTests.swift */,
@@ -637,6 +652,7 @@
 				2F769C841C181460039C03C2 /* AppTheme.swift in Sources */,
 				1E99E1CFFF44ADA38EC6FD5B /* EnergyLedgerApp.swift in Sources */,
 				D982436108A6C965C40AC78B /* CategoryRepository.swift in Sources */,
+				2DB4A6EE790B1B710C4B9745 /* LedgerDataCache.swift in Sources */,
 				16A04BBC9A4737161BAFE808 /* PersistenceController.swift in Sources */,
 				BA9884DA8C8AAA83A396A7F3 /* TransactionRepository.swift in Sources */,
 				10F89BD271E597CE6845C02F /* EnergyAppShortcuts.swift in Sources */,
@@ -655,6 +671,7 @@
 				3361B8101E71ED45B1FF7277 /* BackupService.swift in Sources */,
 				B2C4A74DE570B0C154F6C7A6 /* JSONImportService.swift in Sources */,
 				90125D4743DE62F434D45539 /* LegacyJSONMigrationService.swift in Sources */,
+				B3ED6D563E3CB4E94DD6377F /* CampusCardOCRService.swift in Sources */,
 				529F7F885D67F8EF3CF5DE28 /* CategoryClassifier.swift in Sources */,
 				A101CF99DB3BAC9203B2CA40 /* DuplicateDetector.swift in Sources */,
 				7FD43CB3DFEDFE71AC7E52A0 /* ExcelImportService.swift in Sources */,
@@ -662,6 +679,8 @@
 				3C58AF0793FC9EDAABD19903 /* ExportImportService.swift in Sources */,
 				DFBA8537DDD49FA0A25155DC /* FinanceCalculationService.swift in Sources */,
 				B13A2D3417A5FEBB2F24C4E7 /* ImageTransactionRecognitionService.swift in Sources */,
+				DF098AAAD8D6D2DA88A513AB /* LedgerFormatters.swift in Sources */,
+				9B52554BAECBFB9CD7F2DC42 /* LedgerPerformance.swift in Sources */,
 				C8A1CD04A4B4B5486FD0DA2D /* MerchantExtractionService.swift in Sources */,
 				C215B9B8F2E520C1C13E983C /* MerchantRecognitionService.swift in Sources */,
 				B922452EAB387FAC3F51A5F2 /* MoneyFormatter.swift in Sources */,
@@ -719,6 +738,7 @@
 				220648789E2D7AE1E388B0F3 /* BookkeepingV24Tests.swift in Sources */,
 				FA3523F4E916967281450495 /* BookkeepingV251Tests.swift in Sources */,
 				C6B37D386DB77F11C5756358 /* BookkeepingV25Tests.swift in Sources */,
+				EA8E39A2C268C2CB876827B9 /* BookkeepingV27Tests.swift in Sources */,
 				CE843C8F1D04D2607A055AAD /* ClassificationTests.swift in Sources */,
 				6A34EE90991CC37C523DA386 /* ConfidenceTests.swift in Sources */,
 				55D4E25B5C0534041C179634 /* DirectionAndMerchantTests.swift in Sources */,

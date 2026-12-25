@@ -98,6 +98,34 @@ struct CategoryBudgetSnapshot: Identifiable, Sendable {
     let overAmount: Decimal
 }
 
+/// 某一天的有效收支合计（统一财务口径：退款冲减支出、转账/未知方向/不计收支/失败/待付款排除）。
+struct DailyFinanceTotals: Equatable, Sendable {
+    var expense: Decimal = 0
+    var income: Decimal = 0
+}
+
+/// 任意时间范围（日/周/月/年/统计详情）的有效收支汇总，统一由 FinanceCalculationService 产出。
+struct FinanceRangeSummary: Equatable, Sendable {
+    let totalExpense: Decimal
+    let totalIncome: Decimal
+    let net: Decimal
+    let refundTotal: Decimal
+    let transactionCount: Int
+    let start: Date
+    let end: Date
+}
+
+/// 近 N 个自然日的每日支出/收入（金额保持 Decimal，供首页柱状图金额标签使用）。
+struct FinanceDailyExpense: Identifiable, Equatable, Sendable {
+    let id: String
+    let date: Date
+    let start: Date
+    let end: Date
+    let label: String
+    let expense: Decimal
+    let income: Decimal
+}
+
 /// 全应用唯一的财务计算出口：首页、预算、统计、账单筛选、超支提醒全部调用这里，避免口径不一致。
 /// 口径：
 /// - 仅统计 hasAmount == true、方向不为 unknown、状态不为 failed/pending 的账单。
@@ -275,6 +303,156 @@ enum FinanceCalculationService {
         return range.count
     }
 
+    // MARK: - 统一汇总 API（2.7：首页 / 账单 / 统计 / 预算共用）
+
+    /// 单次遍历计算任意闭区间的有效收入/支出/净结余/退款/有效笔数。
+    static func calculateRangeSummary(
+        transactions: [Transaction],
+        in range: ClosedRange<Date>
+    ) -> FinanceRangeSummary {
+        var expense: Decimal = 0
+        var income: Decimal = 0
+        var refund: Decimal = 0
+        var count = 0
+        for tx in transactions where isCounted(tx) && range.contains(tx.transactionDate) {
+            count += 1
+            switch tx.type {
+            case .expense:
+                expense += tx.amount
+            case .refund:
+                expense -= tx.amount
+                refund += tx.amount
+            case .income:
+                income += tx.amount
+            default:
+                break
+            }
+        }
+        let netExpense = max(0, expense)
+        return FinanceRangeSummary(
+            totalExpense: netExpense,
+            totalIncome: income,
+            net: income - netExpense,
+            refundTotal: refund,
+            transactionCount: count,
+            start: range.lowerBound,
+            end: range.upperBound
+        )
+    }
+
+    static func calculateDailySummary(
+        transactions: [Transaction],
+        for date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> FinanceRangeSummary {
+        calculateRangeSummary(transactions: transactions, in: dayRange(for: date, calendar: calendar))
+    }
+
+    static func calculateWeeklySummary(
+        transactions: [Transaction],
+        for date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> FinanceRangeSummary {
+        calculateRangeSummary(transactions: transactions, in: weekRange(for: date, calendar: calendar))
+    }
+
+    static func calculateMonthlySummary(
+        transactions: [Transaction],
+        for date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> FinanceRangeSummary {
+        calculateRangeSummary(transactions: transactions, in: monthRange(for: date, calendar: calendar))
+    }
+
+    static func calculateYearlySummary(
+        transactions: [Transaction],
+        for date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> FinanceRangeSummary {
+        calculateRangeSummary(transactions: transactions, in: yearRange(for: date, calendar: calendar))
+    }
+
+    /// 统计页面点击图表后的详情：顶部汇总必须与下方账单列表使用完全相同的日期范围。
+    static func calculateStatisticsRangeSummary(
+        transactions: [Transaction],
+        in range: ClosedRange<Date>,
+        calendar: Calendar = .current
+    ) -> FinanceRangeSummary {
+        _ = calendar
+        return calculateRangeSummary(transactions: transactions, in: range)
+    }
+
+    /// 近 N 个自然日（默认 7 天，含 end 当天）的每日支出/收入，始终返回完整 N 个数据点，无消费日期为 0。
+    /// 口径：isCounted + 支出减退款（单日不小于 0）+ 仅收入；按 Calendar 本地时区逐日生成自然日。
+    static func calculateRollingSevenDayExpenses(
+        transactions: [Transaction],
+        endingOn date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [FinanceDailyExpense] {
+        let interval = sevenDayInterval(endingOn: date, calendar: calendar)
+        var expenses: [Date: Decimal] = [:]
+        var incomes: [Date: Decimal] = [:]
+        for tx in transactions where isCounted(tx) {
+            let txDate = tx.transactionDate
+            guard txDate >= interval.start, txDate < interval.end else { continue }
+            let day = calendar.startOfDay(for: txDate)
+            switch tx.type {
+            case .expense:
+                expenses[day, default: 0] += tx.amount
+            case .refund:
+                expenses[day, default: 0] -= tx.amount
+            case .income:
+                incomes[day, default: 0] += tx.amount
+            default:
+                break
+            }
+        }
+        return (0..<7).map { offset in
+            let day = calendar.date(byAdding: .day, value: offset, to: interval.start) ?? interval.start
+            let next = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
+            let month = calendar.component(.month, from: day)
+            let dayNumber = calendar.component(.day, from: day)
+            let key = String(format: "t-%04d-%02d-%02d",
+                             calendar.component(.year, from: day), month, dayNumber)
+            return FinanceDailyExpense(
+                id: key,
+                date: day,
+                start: day,
+                end: next.addingTimeInterval(-0.001),
+                label: "\(month)/\(dayNumber)",
+                expense: max(0, expenses[day] ?? 0),
+                income: incomes[day] ?? 0
+            )
+        }
+    }
+
+    /// 单次遍历生成任意账单集合的按自然日汇总（缓存与账单日期分组标题使用，O(N) 而非 O(天数 × N)）。
+    static func dailyTotals(
+        transactions: [Transaction],
+        calendar: Calendar = .current
+    ) -> [Date: DailyFinanceTotals] {
+        var totals: [Date: DailyFinanceTotals] = [:]
+        for tx in transactions where isCounted(tx) {
+            let day = calendar.startOfDay(for: tx.transactionDate)
+            switch tx.type {
+            case .expense:
+                totals[day, default: DailyFinanceTotals()].expense += tx.amount
+            case .refund:
+                totals[day, default: DailyFinanceTotals()].expense -= tx.amount
+            case .income:
+                totals[day, default: DailyFinanceTotals()].income += tx.amount
+            default:
+                break
+            }
+        }
+        for day in totals.keys {
+            if let value = totals[day], value.expense < 0 {
+                totals[day] = DailyFinanceTotals(expense: 0, income: value.income)
+            }
+        }
+        return totals
+    }
+
     // MARK: - 汇总
 
     static func summary(
@@ -284,9 +462,10 @@ enum FinanceCalculationService {
         calendar: Calendar = .current
     ) -> FinanceSummary {
         let filtered = transactions.filter { isCounted($0) && range.contains($0.transactionDate) }
-        let totalExpense = expenseNet(in: range, transactions: transactions)
-        let totalIncome = incomeTotal(in: range, transactions: transactions)
-        let refund = refundTotal(in: range, transactions: transactions)
+        let rangeSummary = calculateRangeSummary(transactions: filtered, in: range)
+        let totalExpense = rangeSummary.totalExpense
+        let totalIncome = rangeSummary.totalIncome
+        let refund = rangeSummary.refundTotal
 
         var maxSingle: Transaction?
         var categoryTxIDs: [UUID: UUID] = [:]

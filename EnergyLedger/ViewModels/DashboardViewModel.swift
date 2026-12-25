@@ -17,6 +17,7 @@ final class DashboardViewModel: ObservableObject {
     /// 单击近 7 日趋势某一天后的下钻结果（与统计页共用 TransactionDrilldownSheet）。
     @Published var drilldownTransactions: [Transaction] = []
     @Published var drilldownTitle: String = ""
+    @Published var drilldownSummary: FinanceRangeSummary?
 
     private var context: ModelContext?
     private var allTransactions: [Transaction] = []
@@ -38,15 +39,8 @@ final class DashboardViewModel: ObservableObject {
         pendingCount = legacyPending + reviewTransactions.count
         reviewCount = reviewTransactions.count
 
-        let completed = all.filter { $0.status != .failed && $0.status != .pending }
-        let month = FinanceCalculationService.summary(
-            transactions: completed, categories: categories,
-            in: FinanceCalculationService.monthRange(for: now, calendar: calendar), calendar: calendar
-        )
-        let today = FinanceCalculationService.summary(
-            transactions: completed, categories: categories,
-            in: FinanceCalculationService.dayRange(for: now, calendar: calendar), calendar: calendar
-        )
+        let month = FinanceCalculationService.calculateMonthlySummary(transactions: all, for: now, calendar: calendar)
+        let today = FinanceCalculationService.calculateDailySummary(transactions: all, for: now, calendar: calendar)
         monthExpense = month.totalExpense
         monthIncome = month.totalIncome
         monthBalance = month.net
@@ -66,12 +60,15 @@ final class DashboardViewModel: ObservableObject {
         )
     }
 
-    /// 单击近 7 日趋势的数据点/日期区域：按该自然日的真实区间筛出当天账单。
+    /// 单击近 7 日趋势的数据点/日期区域：按该自然日的真实区间筛出当天账单，并计算同范围收支汇总。
     func select(point: ChartPoint) {
         let range = point.start...point.end
         drilldownTransactions = allTransactions
             .filter { $0.hasAmount && $0.status != .failed && $0.status != .pending && range.contains($0.transactionDate) }
             .sorted { $0.transactionDate > $1.transactionDate }
+        drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary(
+            transactions: allTransactions, in: range, calendar: .current
+        )
         drilldownTitle = point.drilldownTitle
     }
 

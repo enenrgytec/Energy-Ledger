@@ -17,7 +17,8 @@ enum MoneyFormatter {
         }
     }
 
-    static func string(_ amount: Decimal, showSymbol: Bool = true) -> String {
+    /// 共享格式化器：MoneyFormatter.string 在列表行 / 柱状图标签中高频调用，避免每次新建 NumberFormatter。
+    private static let amountFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = 2
@@ -25,8 +26,12 @@ enum MoneyFormatter {
         formatter.groupingSeparator = ","
         formatter.decimalSeparator = "."
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()
+
+    static func string(_ amount: Decimal, showSymbol: Bool = true) -> String {
         let number = NSDecimalNumber(decimal: amount)
-        let formatted = formatter.string(from: number) ?? "0.00"
+        let formatted = amountFormatter.string(from: number) ?? "0.00"
         return showSymbol ? symbol + formatted : formatted
     }
 

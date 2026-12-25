@@ -159,6 +159,99 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 
 **2.5.2 诚实边界**：UI 自动化为 **iOS 26 模拟器**上的真实系统文档选择器（文件放在 App 的 Documents 目录内由选择器真实点击），**未在真机上实测 iCloud Drive 未下载文件、微信/QQ/钉钉等第三方文件提供商、以及跨 App 转存场景**，也未做真机卸载重装后的点击选择；这些需在真实 iPhone 上复测。未签名 IPA 无法直接安装到未越狱真机。
 
+## 2.7 升级要点（性能、校园卡流水 OCR、柱顶金额、统计详情汇总、统一财务计算）
+
+> 图标：**未改动**。`Assets.xcassets/AppIcon.appiconset/` 仍是 2.5.1 恢复的用户原始 Xcode 资产（`EnergyLedger_AppIcon_1024.png`，861,237 B，SHA-256 `ccd8e93e…`），`Tools/make_app_icon.py` 只做资产包原样解包；`ui_home.png` 主屏实拍与源图一致。
+
+### 一、账单 Tab 每次切换卡顿 2~3 秒：根因诊断与优化
+
+**根因（先诊断后优化，全部在源码中逐条坐实）**
+
+| 层 | 原因 | 后果 |
+|---|---|---|
+| Tab 生命周期 | 原生 `TabView` 首次切到账单才创建 `TransactionsView`/`TransactionViewModel` | 首次切换承担全部初始化 |
+| 重复查询 | `onAppear { vm.bind(context) }` 每次切回都 `refresh()` → `TransactionRepository.fetchAll`（上限 20 000、倒序全量）+ `CategoryRepository.fetchAll` + `CategoryPreference` 全量 | 每次切 Tab 重读整库 |
+| O(天数 × N) | 每个日期分组调用 `FinanceCalculationService.summary(transactions: all)` 扫全部账单（内部再 filter / expenseNet / incomeTotal / refundTotal / Dictionary） | 5000 条 × 上百天 = 数十万次遍历 |
+| 列表 | 一次性把全部账单塞进 `List` 并每次重建分组、排序 | 主线程排序分组 + 全列表重建 |
+| 格式化 | 每次 refresh 新建 `DateFormatter`、每个日期分组再建 `ISO8601DateFormatter`；`MoneyFormatter.string` 每次新建 `NumberFormatter` | 滚动手势期间高频分配对象 |
+| 查找 | 行内 `category(for:)` 线性查找分类 | O(N×分类数) |
+| 通知 | 每次写入/删除/导入都 `.ledgerTransactionsDidChange` 触发全量刷新；批量导入逐条 post | 批量导入时反复全量重算 |
+| 统计页 | `buildCalendarCells` 每天调用 `dailyExpense` 扫全量账单 | 统计页同款 O(天数 × N) |
+
+**优化实现**
+
+- 查询下推数据库：`TransactionRepository.fetchRange(_:limit:sortedDescending:in:)`（`#Predicate` 日期区间 + `SortDescriptor` + `fetchLimit`）、`fetchPage(before:limit:in:)`（`transactionDate < cursor` + 倒序 + limit）、`fetchDay(_:in:)`、`hasAny(before:in:)`、`count(in:)`。
+- 当前月优先 + 历史分页：`TransactionViewModel.pageSize = 60`；首屏只取「当前月 + 最近 60 条」（当前月不足时按 `fetchPage(before:)` 补齐，最旧一天被截断用 `fetchDay` 补全整天保证日期分组不残缺）；列表末尾哨兵 `onAppear { vm.loadNextPage() }` 滚到历史边界再加载下一批 60 条；月份筛选与历史查询（`fetchAll` 全量模式）完整保留。
+- 统一缓存：`LedgerDataCache.shared`（NSLock 保护，`LedgerDataVersion.current/.bump()` 数据版本 + 模型上下文身份 `cachedContext === context` 双重命中条件）一次加载同时产出：全量账单、分类 + `categoryByID` 字典、分类偏好、`dailyTotals`（每日支出/收入/笔数，供账单日期标题 O(1) 取用）、当月总支出/收入与 `FinanceRangeSummary`；命中时不再查库。
+- 精准失效：所有写入/删除/导入/恢复入口统一 `NotificationCenter.postLedgerDidChange()`（bump 版本 + 通知）；`bind(context)` 在「同一上下文 + 已首加载 + 版本未变」时直接 return（切回账单 Tab 只做一次 O(1) 判断）。
+- 渲染与格式化：`LedgerFormatters` 共享全部 `DateFormatter`（含 `dayID`）；`MoneyFormatter` 共享 `NumberFormatter`；`TransactionSection` 用 `LedgerFormatters.dayID(day)` 作稳定 ID；行内分类改查 `categoryByID` 字典；几乎无动画。
+- 统一计算：首页近 7 日趋势、统计页（含日历热力 `dailyTotals`）、统计下钻、账单每日汇总全部走 `FinanceCalculationService`（`calculateDailySummary / calculateWeeklySummary / calculateMonthlySummary / calculateYearlySummary / calculateRollingSevenDayExpenses / calculateStatisticsRangeSummary / calculateRangeSummary / dailyTotals`）。
+- `LedgerPerformance`（`OSSignposter`，subsystem `com.energyledger.app`，category `Performance`）给 `transactionRefresh / transactionPage / cacheReload / campusOCR / campusIngest` 打点。
+
+**优化前后实测耗时**（iOS 26 模拟器 `BookkeepingV27Tests.testTransactionListPerformanceBeforeAfterFor1000And5000Records`，run `51821677233` 日志 `V27_PERF` 行）
+
+| 数据量 | 旧刷新路径（同环境复现） | 新冷启动首屏（缓存重建 + 当前月分页） | 缓存命中刷新 | 切回账单 Tab（bind 短路） | 加载下一批 | 首屏加载条数 |
+|---|---|---|---|---|---|---|
+| 1000 条 | **1.9739 s** | **0.0577 s** | 0.0033 s | 0.00080 s | 0.0039 s | 120 |
+| 5000 条 | **9.4832 s** | **0.2687 s** | 0.0041 s | 0.00084 s | 0.0047 s | 140 |
+
+测量口径（不夸大）：① 「旧」是同一测试进程内按旧实现逐步复现的路径（全量 `fetchAll` → 按日期分组 → 每个日期分组再对全部账单调 `summary` → 每组新建 formatter），**不是**旧版本二进制的真机 Instruments 采样；② 新「冷启动首屏」含 `LedgerDataCache` 全量重建 + 当前月 60 条分页查询；③ `loaded = 120/140` 是因为 365 天均匀分布下当前月只有约 85 条，为凑满 60 条并按天补全跨过月边界多补一批，`loadedCount < total`；④ 数据为模拟器单元测试环境，不是真机；⑤ 前一次运行（run `51820434024`）同用例数字：1000 条 1.7879→0.0681 s、5000 条 8.9942→0.2715 s，量级一致。
+
+### 二、校园卡流水截图批量识别（`CampusCardOCRService`）
+
+- 相册导入页新增「识别类型」胶囊：**自动识别 / 校园卡流水识别 / 普通支付截图 / 外卖订单 / 普通消费小票**（`PhotoRecognitionTarget`，选中项带 `.isSelected` 辅助功能特征；`PhotoImportKindDetector` 依「余额行 / 卡账户」特征自动判为校园卡，也可手动指定）。
+- 独立 `CampusCardOCRService`：Vision `VNRecognizeTextRequest` → 按 `boundingBox.midY` 降序 → 以日期行（或余额行）为锚点、相邻锚点中点为分带边界，一图多笔按坐标切分（同一带出现多条余额行时按余额行 y 再切分）→ 每带独立解析日期、时间、金额、商户、余额、账户、支付方式。
+- 金额与余额严格分离：`余额` 行只进 `balance` 并加入排除集合；金额候选要求带小数点两位且 > 0，按「有符号 +2 / 有非空商户余文 +4 / 非余额行 +1 / 位于中部 +1」评分取最高，绝不把 `余额 180.66` 或商户末尾窗口号（15/10/5/3/26/13）当金额；正数 + 充值/圈存/补助/奖学金/转入/存入 → 收入，含退款/退货 → 退款收入，负号 → 支出；`卡账户` 记入 `account`、扫码支付/代扣代缴记入 `paymentMethod`，黑名单词（卡账户/扫码支付/代扣代缴/账户余额/余额/交易日期/交易状态/已入账/支付成功/校园卡…）不作商户。
+- 分类：食堂/餐厅/美食/饭/面馆/小吃/奶茶/咖啡/水果 → 餐饮美食；浴室/公寓/淋浴/水房/洗衣/澡堂 → 生活服务；超市/便利店/商店 → 购物消费；收入 → 其他收入；退款 → 退款收入。
+- 批量入账：识别到有效金额 **一张图 7 笔 → 7 个草稿一次 `TransactionIngestionService.ingest` 批量写入 SwiftData**，不逐笔确认；`TransactionSourceKind.campusCard`（来源显示「校园卡识别」），账单筛选可按「校园卡识别」筛选；去重按 `identifier = CAMPUS-<yyyyMMdd>-<HHmmss>-<type>-<amount>-<merchant>`，同日同商户同金额但时间不同（如 08:29:25 与 08:29:10 两笔 `学一食堂一层5/3` 各 -2.50）**保留两笔**；保存后立即通知刷新账单/首页/统计/预算。
+- 真实样本 `Tests/Fixtures/campus_card_7.png`（用户提供的校园卡截图，实际是 JPEG 数据、186,574 B、SHA-256 `4e8b2382…`）在单元测试中经真实 Vision OCR 识别：
+
+| 日期 时间 | 商户 | 金额 | 分类 | 账户 / 支付方式 |
+|---|---|---|---|---|
+| 12-25 11:57:50 | 学一食堂二层15 | -2.00 | 餐饮美食 | 卡账户 / 扫码支付 |
+| 12-25 09:32:51 | 学一食堂一层10 | -12.00 | 餐饮美食 | 卡账户 / 扫码支付 |
+| 12-24 23:32:00 | 德士能公寓浴室 | -0.75 | 生活服务 | 卡账户 / 代扣代缴 |
+| 12-24 08:29:25 | 学一食堂一层5 | -2.50 | 餐饮美食 | 卡账户 / 扫码支付 |
+| 12-24 08:29:10 | 学一食堂一层3 | -2.50 | 餐饮美食 | 卡账户 / 扫码支付 |
+| 12-24 08:28:25 | 学一食堂一层26 | -0.80 | 餐饮美食 | 卡账户 / 扫码支付 |
+| 12-24 08:27:51 | 学一食堂一层13 | -5.00 | 餐饮美食 | 卡账户 / 扫码支付 |
+
+合计 **¥25.55**（12-25 ¥14.00 / 12-24 ¥11.55），余额 180.66 仅记入备注「卡账户 · 扫码支付 · 余额 ¥180.66」不当金额；重复导入 7 笔全部按 identifier 跳过。
+
+### 三、首页近 7 日柱状图柱顶金额
+
+- `BarMark` 增加 `.annotation(position: .top, alignment: .center, spacing: 2) { Text(point.expenseLabel) }`：**每根柱子上方直接显示当天总支出**，格式 `¥0.00`（零消费日显示 `¥0.00` 灰色，有消费日主文字色），`expenseLabel = MoneyFormatter.string(expenseDecimal)` 与统一财务服务同源 Decimal；`.chartYScale(domain: 0...max(1.0, maxExpense * 1.32))` 预留顶部空间，标签 `lineLimit(1) / minimumScaleFactor(0.45) / frame(maxWidth: 46)` 长金额缩放不裁切；柱顶标签与柱标记同带 `.accessibilityLabel("\(label) 支出 \(expenseLabel)")`（Swift Charts 默认不把 annotation 文本放入辅助功能树），VoiceOver 与 UI 测试均可读到精确金额。
+- 仍为完整 7 个自然日（`Calendar` 本地时区，`sevenDayPoints`，非 168 小时滚动）；所有入账/编辑/删除/导入入口经 `.ledgerTransactionsDidChange` 即时刷新；只统计有效支出（收入/转账/方向未知不计，退款冲减支出）。
+- 截图证据：`build/v27_screenshots/v27_03_home_bar_amount_labels.png`（浅色有数据：12/19–12/23 `¥0.00`、12/24 `¥11.55`、12/25 `¥14.00`，无重叠无裁切）、`build/v27_ui_shots/ui_dark.png`（深色空库：7 根柱均显示 `¥0.00`）。
+
+### 四、统计图表轻点 → 该时间范围完整汇总
+
+- 统一 `TransactionDrilldownSheet(title:transactions:categories:summary:)`：顶部「`<范围标题> · 收支详情`」+ 三张指标卡 **总支出（红）/ 总收入（绿）/ 净结余（正绿负红）**（`summaryMetric` 带 `accessibilityLabel("总支出 ¥…")`），下注「共 N 笔账单 · 汇总按有效收支计算（转账与方向未知不计入，退款冲减支出）」，下方为该范围全部账单（商户 + 分类 + 时间 + 金额），保持 Liquid Glass 与 `.glassSurface` 风格。
+- 范围语义（`StatisticsViewModel.select(point:)`，轻点 `SpatialTapGesture`，非长按）：日 = 当天；周 = 整个自然周周一~周日（如 `2026年12月21日 - 12月27日`）；月 = 整个自然月（`2026年12月`）；年 = 全年点某月 → 该月全部账单（`2026年12月`）；自定义 = 区间；分类点击 → 该分类当前周期账单。列表与顶部汇总使用**完全相同**的 `ClosedRange<Date>`，汇总由 `FinanceCalculationService.calculateStatisticsRangeSummary` 计算；首页 7 日柱形下钻同样带 `summary`。
+
+### 五、账单日期标题收支汇总
+
+- 继续保留日期分组标题「左侧 `M月d日 EEEE` + 右侧 `收入 ¥…`（绿）`支出 ¥…`（红）」，无顶部大卡片；改为从 `LedgerDataCache.dailyTotals` O(1) 查表（数值仍由 `FinanceCalculationService` 统一口径计算）；左滑删除/编辑/导入后随版本失效即时刷新；按金额排序分组不显示每日汇总。
+
+### 六、2.7 验证数据（截至 2026-12-26 01:50，云端实际运行）
+
+| 项目 | 命令 / 运行 | 结果 |
+|---|---|---|
+| 静态验收 | `python Tools/validate_project.py` | **82/82 PASS**（新增 6 条 2.7 断言：统一财务 API、当前月首屏 + 60 条分页 + 批量缓存、校园卡按坐标切分 + 真实夹具 SHA-256、柱顶 annotation + `¥0.00`、下钻三指标汇总、2.7 测试套件关键断言） |
+| 反面探针 | `python Tools/validate_project.py --self-test` | **69/69 proven falsifiable**（新增 11 条 2.7 探针：移除 rolling API、下钻汇总绕过、分页恢复、缓存上下文身份移除、缓存失效改名、`CampusCardOCRService` 改名、自动检测移除、真实夹具移除、annotation 位置改 `.bottom`、下钻汇总头移除、2.7 套件移除） |
+| 单元测试 | `ui-verify.yml` run `51823310630`（提交 `bf97383c0a`） | **163 tests / 0 failures**、`** TEST SUCCEEDED **`（37.73 s）；`BookkeepingV27Tests` 12 用例全绿：真实截图 OCR 7 笔逐笔 + 合计、7 笔真正写入 SwiftData 并出现在账单列表（2 个日期分组 14.00 / 11.55、总计 25.55、统计/预算一致、重复导入 7 笔跳过）、余额与窗口号不当金额、收入/黑名单、同商户同金额不同时间保留两笔、四类截图自动识别、七日 7 点含零消费、柱顶金额标签与统一财务一致、统计日/周/月/年 + 分类下钻汇总与列表同范围、60 条分页与缓存命中不重读库、入账/删除缓存失效、1000/5000 条前后耗时 |
+| 模拟器 UI 测试 | `ui-verify.yml` run `51821677233`（提交 `2d6b3a6312`） | 共 3 个 UI 测试，2 通过 1 失败：通过 = 相册导入「自动识别 / 校园卡流水识别 / 普通支付截图 / 外卖订单 / 普通消费小票」入口与手动指定提示、DocumentPicker 旧版 JSON 选择恢复；失败点仅在第 1 个用例的首页柱顶无障碍标签断言（Swift Charts 不暴露 annotation 文本，而截图 `v27_03` 证明柱顶金额渲染完全正确）。已给 `BarMark` 增加 `.accessibilityLabel`（在 run `51823310630` 随 App 编译通过），但**修复后的完整 UI 重跑未执行**（见下） |
+| 模拟器界面截图 | run `51821677233` / `ui-test-diagnostics` | 账单页 `v27_01`（筛选结果支出 ¥25.55 / 收入 ¥0.00，12月25日 星期五 收入 ¥0.00 支出 ¥14.00，12月24日 星期四 收入 ¥0.00 支出 ¥11.55，来源「扫码支付 · 校园卡识别」「代扣代缴 · 校园卡识别」）、`v27_02`（7 行商户全部显示）、`v27_03`（首页柱顶 `¥0.00`×5、`¥11.55`、`¥14.00` + 最近账单 5 笔）、`v27_04`（相册导入识别类型胶囊）、`ui_dark.png`（深色空库 7 柱 `¥0.00`）、`ui_light.png`、`ui_home.png`（用户原始 ¥ 图标未变） |
+| 未签名 IPA | 未执行 | GitHub Actions 本月 macOS 配额 / 支出限额已用尽，无法继续触发构建（见下） |
+
+### 七、2.7 当前受阻与未验证项（诚实边界，不冒充通过）
+
+- **GitHub Actions 配额**：2026-12-26 01:47 起新触发的 run 零步骤即失败，check-run 注解为 `The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings`（macOS runner 免费额度 10× 计费）；此前一次 run `51823310630` 的「模拟器截图」步骤也因云端模拟器 SpringBoard 未就绪导致 `simctl launch` 超时（属 runner 抖动）。需要用户在 GitHub `Billing & plans` 提高支出限额/补充分钟数，或等月度配额重置后再执行：`ui-verify.yml`（验证 UI 修复后的 3 个 UI 测试全绿）与 `build-unsigned-ipa.yml`（2.7 未签名 IPA）。**2.7 尚无 IPA 产物。**
+- **UI 自动化尚未跑完的断言**：首页柱形轻点 → 当日收支详情三指标 + 账单列表、统计页分类轻点 → 「餐饮美食 · 2026年12月 · 收支详情」总支出 ¥24.80 / 收入 ¥0.00 / 净结余 ¥-24.80 与 6 笔账单。这两段界面断言已写入 `Tests/EnergyLedgerUITests/BookkeepingV27UITests.swift`，但其数据与汇总口径已由单元测试（`testStatisticsTapDrilldownUsesWholeRangeSummaryMatchingList`、`testDashboardTrendPointLabelsUseUnifiedFinanceAmounts`、BookkeepingV22 下钻用例）验证；UI 层尚未在修复后重跑。
+- **相册导入真实 PhotosPicker 点选**：模拟器 UI 自动化未在系统相册选择器里点选照片；已通过两种方式验证同一链路：单元测试直接对真实截图字节做 Vision OCR → 解析 → 入库 → 读回；UI 测试用 `ENERGYLEDGER_UITEST_SEED_CAMPUS=1` 种子钩子在 App 内读 `Documents/campus_card_7.png` 走**完全相同**的 `OCRService → CampusCardOCRService → TransactionIngestionService.ingest` 后在真实账单页/首页截图。
+- **性能数据口径**：为模拟器进程内实测（见上「测量口径」），未使用真机 Instruments 采样；旧路径为同环境复现。
+- 未做真机（iPhone）安装与交互验证；2.7 未签名 IPA 待配额恢复后构建。
+
 ## 编译与运行
 
 1. 在 **macOS + Xcode 15.0+**（推荐 Xcode 16+ / iOS 26 SDK 以获得 Liquid Glass）打开 `EnergyLedger.xcodeproj`。

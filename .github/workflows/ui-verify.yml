@@ -69,36 +69,15 @@ jobs:
                   return 124, ""
 
           run(["xcrun", "simctl", "shutdown", "all"], timeout=60)
-          run(["xcrun", "simctl", "boot", udid], timeout=90)
-          deadline = time.time() + 180
-          booted = False
-          while time.time() < deadline and not booted:
-              rc, out = run(["xcrun", "simctl", "list", "devices", "available", "-j"], timeout=30)
-              if rc == 0:
-                  try:
-                      data = json.loads(out)
-                      for devices in data.get("devices", {}).values():
-                          for d in devices:
-                              if d.get("udid") == udid and d.get("state") == "Booted":
-                                  booted = True
-                  except Exception:
-                      pass
-              if not booted:
-                  time.sleep(3)
-          if not booted:
+          # simctl bootstatus -b 会等待模拟器完整启动（含 SpringBoard 与首次数据迁移），
+          # 比「state == Booted + launchctl print gui/501」可靠：后者在 iOS 26 模拟器上恒返回 rc=64，
+          # 曾导致 SpringBoard 未就绪时就 launch，90 秒超时失败。
+          rc, _ = run(["xcrun", "simctl", "bootstatus", udid, "-b"], timeout=300)
+          if rc != 0:
+              run(["xcrun", "simctl", "boot", udid], timeout=90)
+              rc, _ = run(["xcrun", "simctl", "bootstatus", udid, "-b"], timeout=300)
+          if rc != 0:
               raise SystemExit("simulator boot timeout")
-          print("INFO simulator booted, waiting for SpringBoard", flush=True)
-          ready = False
-          deadline = time.time() + 120
-          while time.time() < deadline:
-              rc, out = run(["xcrun", "simctl", "spawn", udid, "launchctl", "print", "gui/501"], timeout=25)
-              if rc == 0 and "springboard" in out.lower():
-                  ready = True
-                  break
-              time.sleep(4)
-          print("INFO springboard ready:", ready, flush=True)
-          if not ready:
-              print("INFO springboard probe inconclusive, continuing", flush=True)
 
           installed = False
           for attempt in range(1, 4):
@@ -113,10 +92,22 @@ jobs:
 
           run(["xcrun", "simctl", "spawn", udid, "defaults", "write", "com.energyledger.app", "setup_guide_shown", "-bool", "YES"], timeout=45)
           run(["xcrun", "simctl", "ui", udid, "appearance", "dark"], timeout=45)
-          rc, _ = run(["xcrun", "simctl", "launch", udid, "com.energyledger.app"], timeout=90)
-          if rc != 0:
+          # 首次冷启动偶发 >90s：单次 launch 限时 45s，最多 5 次；超时后若进程其实已在运行也算成功。
+          launched = False
+          for attempt in range(1, 6):
+              print(f"INFO launch attempt {attempt}", flush=True)
+              rc, _ = run(["xcrun", "simctl", "launch", udid, "com.energyledger.app"], timeout=45)
+              if rc == 0:
+                  launched = True
+                  break
+              rc_list, procs = run(["xcrun", "simctl", "spawn", udid, "launchctl", "list"], timeout=20)
+              if rc_list == 0 and "energyledger" in procs.lower():
+                  launched = True
+                  break
+              time.sleep(10)
+          if not launched:
               raise SystemExit("app launch failed")
-          time.sleep(7)
+          time.sleep(8)
           rc, _ = run(["xcrun", "simctl", "io", udid, "screenshot", "ui_dark.png"], timeout=60)
           if rc != 0:
               raise SystemExit("dark screenshot failed")

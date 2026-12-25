@@ -269,7 +269,7 @@ enum CampusCardOCRService {
                     let lineY = line.boundingBox.midY
                     return lineY <= top && lineY > bottom
                 }
-                if let sub = parseBand(subBand, fallbackBalanceAnchor: false, now: record.date, calendar: calendar) {
+                if let sub = parseBand(subBand, fallbackBalanceAnchor: false, now: record.transactionDate, calendar: calendar) {
                     subRecords.append(sub)
                 }
             }

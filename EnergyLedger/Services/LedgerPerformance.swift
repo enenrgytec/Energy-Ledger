@@ -33,8 +33,4 @@ enum LedgerPerformance {
     static func end(_ interval: Interval, _ state: OSSignpostIntervalState) {
         signposter.endInterval(interval.name, state)
     }
-
-    static func event(_ message: String) {
-        signposter.emitEvent("\(message, privacy: .public)")
-    }
 }

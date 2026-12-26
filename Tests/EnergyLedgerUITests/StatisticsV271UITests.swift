@@ -215,23 +215,36 @@ final class StatisticsV271UITests: XCTestCase {
     }
 
     /// 把元素滚动到屏幕可见区域（避开顶部导航栏与底部 Tab 栏）。
+    /// 双向小幅拖动：切换统计周期后内容高度变化会让滚动位置偏移，元素可能在屏幕上方或下方，
+    /// 只朝一个方向滑动会把页面推到底部而错失目标。
     @discardableResult
-    private func bringIntoView(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 8) -> Bool {
+    private func bringIntoView(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 12) -> Bool {
         let screen = app.frame
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline && !element.exists { usleep(250_000) }
         for _ in 0..<maxSwipes {
-            if element.exists {
-                let frame = element.frame
-                if frame.width > 0, frame.height > 0,
-                   frame.minY > screen.minY + 60, frame.maxY < screen.maxY - 90 {
-                    return true
-                }
+            guard element.exists else {
+                usleep(250_000)
+                continue
             }
-            app.swipeUp()
-            usleep(350_000)
+            let frame = element.frame
+            if frame.width > 0, frame.height > 0 {
+                if frame.minY >= screen.minY + 70 && frame.maxY <= screen.maxY - 100 { return true }
+                let delta: CGFloat = frame.midY < screen.midY ? 170 : -170
+                drag(app, by: delta)
+            }
+            usleep(300_000)
         }
         guard element.exists else { return false }
         let frame = element.frame
         return frame.width > 0 && frame.height > 0 && frame.maxY > screen.minY + 80 && frame.minY < screen.maxY - 100
+    }
+
+    /// 以屏幕中心附近为起点的小幅垂直拖动：正数内容下移（露出上方），负数内容上移（露出下方）。
+    private func drag(_ app: XCUIApplication, by dy: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        let end = start.withOffset(CGVector(dx: 0, dy: dy))
+        start.press(forDuration: 0.05, thenDragTo: end)
     }
 
     private func waitForDisappearance(_ element: XCUIElement, timeout: TimeInterval) -> Bool {

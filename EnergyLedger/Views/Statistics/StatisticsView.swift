@@ -249,7 +249,7 @@ struct StatisticsView: View {
                 Text(trendTitle).font(.headline).foregroundStyle(AppTheme.primaryText)
                 Spacer(minLength: 8)
                 Picker("柱状图指标", selection: $trendMetric) {
-                    ForEach(TrendMetric.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(TrendMetric.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 140)

@@ -186,7 +186,7 @@ struct StatisticsView: View {
         }
     }
 
-    /// 不同数据密度采用不同行数与字号：24 小时分 3 行 × 8 小时，12 个月分 2 行 × 6 个月，
+    /// 不同数据密度采用不同行数与字号：24 小时分 4 行 × 6 小时，12 个月分 2 行 × 6 个月，
     /// 保证每根柱子（支出 / 收入两根并列柱）上方都有可读、互不重叠且不被裁切的金额标签。
     private struct TrendGrid {
         let chunkSize: Int
@@ -198,11 +198,11 @@ struct StatisticsView: View {
 
     private var trendGrid: TrendGrid {
         switch vm.period {
-        case .day: return TrendGrid(chunkSize: 8, rowHeight: 88, amountFont: 7, axisFont: 9, rowSpacing: 8)
-        case .week: return TrendGrid(chunkSize: 7, rowHeight: 188, amountFont: 8, axisFont: 10.5, rowSpacing: 0)
-        case .month: return TrendGrid(chunkSize: 6, rowHeight: 184, amountFont: 9.5, axisFont: 11, rowSpacing: 0)
-        case .year: return TrendGrid(chunkSize: 6, rowHeight: 106, amountFont: 8.5, axisFont: 10, rowSpacing: 6)
-        case .custom: return TrendGrid(chunkSize: 6, rowHeight: 168, amountFont: 8, axisFont: 10, rowSpacing: 6)
+        case .day: return TrendGrid(chunkSize: 6, rowHeight: 84, amountFont: 7.5, axisFont: 9.5, rowSpacing: 6)
+        case .week: return TrendGrid(chunkSize: 7, rowHeight: 184, amountFont: 7, axisFont: 10.5, rowSpacing: 0)
+        case .month: return TrendGrid(chunkSize: 6, rowHeight: 180, amountFont: 9, axisFont: 11, rowSpacing: 0)
+        case .year: return TrendGrid(chunkSize: 6, rowHeight: 96, amountFont: 8.5, axisFont: 10, rowSpacing: 6)
+        case .custom: return TrendGrid(chunkSize: 6, rowHeight: 160, amountFont: 8, axisFont: 10, rowSpacing: 6)
         }
     }
 
@@ -240,7 +240,8 @@ struct StatisticsView: View {
                     VStack(spacing: grid.rowSpacing) {
                         ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                             let slot = plotWidth / CGFloat(max(row.count, 1))
-                            let labelWidth = max(11, slot / 2 - 2)
+                            // 同一时间桶支出/收入两根并列柱的中心间距约为 0.40 × 桶宽，标签宽度取 0.34 × 桶宽（居中于各自柱顶）保证互不重叠
+                            let labelWidth = max(9, slot * 0.34)
                             trendRow(row, grid: grid, yMax: yMax, labelWidth: labelWidth)
                         }
                     }
@@ -310,15 +311,37 @@ struct StatisticsView: View {
             GeometryReader { geo in
                 if let plotAnchor = proxy.plotFrame {
                     let frame = geo[plotAnchor]
-                    Rectangle()
-                        .fill(.clear)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            SpatialTapGesture()
-                                .onEnded { value in
-                                    handleTrendTap(at: value.location, in: frame, points: points)
-                                }
-                        )
+                    ZStack(alignment: .topLeading) {
+                        Rectangle()
+                            .fill(.clear)
+                            .contentShape(Rectangle())
+                            .frame(width: frame.width, height: frame.height)
+                            .position(x: frame.midX, y: frame.midY)
+                            .gesture(
+                                SpatialTapGesture()
+                                    .onEnded { value in
+                                        handleTrendTap(at: value.location, in: frame, points: points)
+                                    }
+                            )
+                        // 并列柱时 Swift Charts 会把同一时间桶的支出/收入合并成一个辅助功能元素并忽略柱上的
+                        // accessibilityLabel，这里按柱宽铺一层透明辅助功能元素，逐根暴露「时间 支出/收入 金额」；
+                        // allowsHitTesting(false) 保证点击仍落到下方柱形区域并命中同一时间桶。
+                        ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                            let half = frame.width / CGFloat(max(points.count * 2, 1))
+                            Color.clear
+                                .frame(width: half, height: frame.height)
+                                .position(x: frame.minX + half * CGFloat(index * 2) + half / 2, y: frame.midY)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("\(point.label) 支出 \(point.expenseLabel)")
+                                .allowsHitTesting(false)
+                            Color.clear
+                                .frame(width: half, height: frame.height)
+                                .position(x: frame.minX + half * CGFloat(index * 2 + 1) + half / 2, y: frame.midY)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("\(point.label) 收入 \(point.incomeLabel)")
+                                .allowsHitTesting(false)
+                        }
+                    }
                 }
             }
         }

@@ -1122,24 +1122,26 @@ def run_checks(root):
               "let yMax = max(1.0, peak * 1.30)",
               ".chartYScale(domain: 0...yMax)",
               "let slot = plotWidth / CGFloat(max(row.count, 1))",
-              "let labelWidth = max(11, slot / 2 - 2)",
+              "let labelWidth = max(9, slot * 0.34)",
               ".frame(width: width)",
               ".minimumScaleFactor(0.45)",
               ".fixedSize(horizontal: true, vertical: false)"])
           and "chartXSelection" not in stats_view_src and "onLongPressGesture" not in stats_view_src,
           "grouped expense/income bars with per-bar ¥ labels (two decimals, zero ¥0.00), width-adaptive constrained label frames")
-    check("2.7.1 row grid adapts to density (24h 3x8, 12m 2x6) so labels never overlap",
+    check("2.7.1 row grid adapts to density (24h 4x6, 12m 2x6) so labels never overlap",
           all(token in stats_view_src for token in [
               "private struct TrendGrid",
-              "case .day: return TrendGrid(chunkSize: 8, rowHeight: 88, amountFont: 7, axisFont: 9, rowSpacing: 8)",
-              "case .week: return TrendGrid(chunkSize: 7, rowHeight: 188, amountFont: 8, axisFont: 10.5, rowSpacing: 0)",
-              "case .month: return TrendGrid(chunkSize: 6, rowHeight: 184, amountFont: 9.5, axisFont: 11, rowSpacing: 0)",
-              "case .year: return TrendGrid(chunkSize: 6, rowHeight: 106, amountFont: 8.5, axisFont: 10, rowSpacing: 6)",
+              "case .day: return TrendGrid(chunkSize: 6, rowHeight: 84, amountFont: 7.5, axisFont: 9.5, rowSpacing: 6)",
+              "case .week: return TrendGrid(chunkSize: 7, rowHeight: 184, amountFont: 7, axisFont: 10.5, rowSpacing: 0)",
+              "case .month: return TrendGrid(chunkSize: 6, rowHeight: 180, amountFont: 9, axisFont: 11, rowSpacing: 0)",
+              "case .year: return TrendGrid(chunkSize: 6, rowHeight: 96, amountFont: 8.5, axisFont: 10, rowSpacing: 6)",
               "AxisMarks(values: labels)",
               "GeometryReader { geo in",
               "handleTrendTap(at: value.location, in: frame, points: points)",
               ".chartLegend(.hidden)",
-              "SpatialTapGesture()"])
+              "SpatialTapGesture()",
+              "let half = frame.width / CGFloat(max(points.count * 2, 1))",
+              ".allowsHitTesting(false)"])
           and "xAxisDesiredCount" not in stats_view_src
           and "LineMark" not in stats_view_src,
           "density-specific rows/fonts, each row taps its own points; no automatic axis thinning that hides 24h points")
@@ -1325,7 +1327,7 @@ def self_test():
         ("2.7.1 tap helper ignores row points", lambda r: _replace(r, f"{APP}/Views/Statistics/StatisticsView.swift",
             "handleTrendTap(at: value.location, in: frame, points: points)",
             "handleTrendTap(at: value.location, in: frame, points: vm.points)"),
-         "2.7.1 row grid adapts to density (24h 3x8, 12m 2x6) so labels never overlap"),
+         "2.7.1 row grid adapts to density (24h 4x6, 12m 2x6) so labels never overlap"),
         ("2.7.1 v271 unit test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "StatisticsV271Tests.swift")),
          "2.7.1 test suite covers 24-hour/weekday/week-monthly/yearly buckets, click ranges and labels"),
         ("2.7.1 v271 UI test removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerUITests", "StatisticsV271UITests.swift")),

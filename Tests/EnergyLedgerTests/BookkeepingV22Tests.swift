@@ -461,7 +461,7 @@ final class BookkeepingV22Tests: XCTestCase {
         let monthPoints = StatisticsService.chartPoints(transactions: transactions, period: .month, anchor: anchor, calendar: calendar)
         XCTAssertEqual(monthPoints.count, 5)
         XCTAssertEqual(monthPoints.map(\.label), ["第1周", "第2周", "第3周", "第4周", "第5周"])
-        XCTAssertEqual(monthPoints[3].expense, 30, accuracy: 0.001, "12-24 落在第4周（12/21–12/27）")
+        XCTAssertEqual(monthPoints[3].expense, 100, accuracy: 0.001, "第4周（12/21–12/27）：12-21 的 50 + 12-23 的 20 + 12-24 的 30")
         XCTAssertEqual(monthPoints[0].expense, 0, accuracy: 0.001)
         XCTAssertEqual(monthPoints.reduce(0) { $0 + $1.expense }, 170, accuracy: 0.001)
         XCTAssertEqual(monthPoints.reduce(0) { $0 + $1.income }, 100, accuracy: 0.001)

@@ -38,7 +38,7 @@ final class StatisticsTests: XCTestCase {
         XCTAssertEqual(month[3].expense, 10, accuracy: 0.001, "12-24 落在第4周（12/21 - 12/27）")
         XCTAssertEqual(month[3].drilldownTitle, "2026年12月 第4周（12月21日 - 12月27日）")
         XCTAssertEqual(month[3].periodType, .week)
-        XCTAssertEqual(month[4].endDate, StatisticsTests.utc8Date(2027, 1, 1, cal))
+        XCTAssertEqual(month[4].endDate, cal.startOfDay(for: StatisticsTests.utc8Date(2027, 1, 1, cal)))
 
         let year = StatisticsService.chartPoints(transactions: [tx], period: .year, anchor: TestFixtures.captureDate, calendar: cal)
         XCTAssertEqual(year.count, 12)
@@ -50,7 +50,7 @@ final class StatisticsTests: XCTestCase {
         let leap = StatisticsService.chartPoints(transactions: [], period: .month,
                                                  anchor: StatisticsTests.utc8Date(2024, 2, 15, cal), calendar: cal)
         XCTAssertEqual(leap.count, 5)
-        XCTAssertEqual(leap.last?.endDate, StatisticsTests.utc8Date(2024, 3, 1, cal))
+        XCTAssertEqual(leap.last?.endDate, cal.startOfDay(for: StatisticsTests.utc8Date(2024, 3, 1, cal)))
     }
 
     static func utc8Date(_ year: Int, _ month: Int, _ day: Int, _ calendar: Calendar) -> Date {

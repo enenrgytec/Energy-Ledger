@@ -611,8 +611,8 @@ final class BookkeepingV27Tests: XCTestCase {
         XCTAssertTrue(vm.drilldownTransactions.isEmpty, "点击周五必须只查 12-25，不能显示整周")
         XCTAssertEqual(vm.drilldownSummary?.totalExpense, 0)
         XCTAssertEqual(vm.drilldownSummary?.totalIncome, 0)
-        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 25))
-        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2026, 12, 26).addingTimeInterval(-0.001))
+        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 25, 0))
+        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2026, 12, 26, 0).addingTimeInterval(-0.001))
 
         vm.select(point: vm.points[3]) // 周四 12/24：当天 7 笔有效账单
         XCTAssertEqual(vm.drilldownTitle, "2026年12月24日（星期四）")
@@ -621,7 +621,7 @@ final class BookkeepingV27Tests: XCTestCase {
         XCTAssertEqual(dec24Summary.totalExpense, Decimal(string: "40.00"))
         XCTAssertEqual(dec24Summary.totalIncome, Decimal(string: "100.00"))
         XCTAssertEqual(dec24Summary.net, Decimal(string: "60.00"))
-        let dec24Range = FinanceCalculationService.dayRange(for: day(2026, 12, 24))
+        let dec24Range = FinanceCalculationService.dayRange(for: day(2026, 12, 24, 0))
         XCTAssertEqual(vm.drilldownRange, dec24Range)
         XCTAssertEqual(FinanceCalculationService.calculateRangeSummary(transactions: vm.drilldownTransactions, in: dec24Range), dec24Summary, "顶部汇总与列表使用同一范围、同一口径")
         XCTAssertEqual(dec24Summary, FinanceCalculationService.calculateDailySummary(transactions: all, for: day(2026, 12, 24), calendar: cal))
@@ -640,20 +640,20 @@ final class BookkeepingV27Tests: XCTestCase {
 
         vm.select(point: vm.points[3]) // 第4周：12/21–12/27（整周都在 12 月内）
         XCTAssertEqual(vm.drilldownTitle, "2026年12月 第4周（12月21日 - 12月27日）")
-        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 21))
-        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2026, 12, 28).addingTimeInterval(-0.001))
+        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 21, 0))
+        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2026, 12, 28, 0).addingTimeInterval(-0.001))
         XCTAssertEqual(vm.drilldownTransactions.count, 8, "第4周：12-21 的 50 + 12-24 的 7 笔")
         let week4Summary = try XCTUnwrap(vm.drilldownSummary)
         XCTAssertEqual(week4Summary.totalExpense, Decimal(string: "90.00"))
         XCTAssertEqual(week4Summary.totalIncome, Decimal(string: "100.00"))
         XCTAssertEqual(week4Summary.net, Decimal(string: "10.00"))
-        XCTAssertTrue(vm.drilldownTransactions.allSatisfy { $0.transactionDate >= day(2026, 12, 21) && $0.transactionDate < day(2026, 12, 28) })
+        XCTAssertTrue(vm.drilldownTransactions.allSatisfy { $0.transactionDate >= day(2026, 12, 21, 0) && $0.transactionDate < day(2026, 12, 28, 0) })
         XCTAssertEqual(FinanceCalculationService.calculateRangeSummary(transactions: vm.drilldownTransactions, in: try XCTUnwrap(vm.drilldownRange)), week4Summary)
 
         vm.select(point: vm.points[4]) // 第5周：12/28–12/31（跨月周裁切到 12 月内）
         XCTAssertEqual(vm.drilldownTitle, "2026年12月 第5周（12月28日 - 12月31日）")
-        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 28))
-        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2027, 1, 1).addingTimeInterval(-0.001), "跨月周右边界停在当月最后一天")
+        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 28, 0))
+        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2027, 1, 1, 0).addingTimeInterval(-0.001), "跨月周右边界停在当月最后一天")
         XCTAssertEqual(Set(vm.drilldownTransactions.map(\.id)), Set([dec28.id, dec31.id]))
         XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "110.00"), "12-28 的 70 + 12-31 的 40")
         XCTAssertEqual(vm.drilldownSummary?.totalIncome, 0)
@@ -673,7 +673,7 @@ final class BookkeepingV27Tests: XCTestCase {
         vm.refresh()
         XCTAssertEqual(vm.points.count, 12)
         XCTAssertEqual(vm.points.map(\.label), (1...12).map { "\($0)月" })
-        XCTAssertEqual(vm.summary?.totalExpense, Decimal(string: "1169.00"), "全年 210 + 11-30 的 999（不含 2027 年）")
+        XCTAssertEqual(vm.summary?.totalExpense, Decimal(string: "1209.00"), "全年 210 + 11-30 的 999（不含 2027 年）")
         XCTAssertEqual(vm.summary?.totalIncome, Decimal(string: "100.00"))
 
         vm.select(point: vm.points[11]) // 12 月

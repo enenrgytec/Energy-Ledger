@@ -43,31 +43,28 @@ final class DocumentPickerImportUITests: XCTestCase {
         let fileName = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
         XCTAssertTrue(fileName.waitForExistence(timeout: 25),
                       "系统文档选择器未显示 legacy_real_export.json")
+        // 等远程文档选择器视图与缩略图加载稳定（iOS 26 偶发：文件已可见但首击被过渡动画吞掉）
+        usleep(1_000_000)
         attachScreenshot(app, name: "01-document-picker-with-legacy-json")
         // iOS 26 文档选择器里点 StaticText 只高亮不选中：直接点它所在的 Cell
-        // （label 形如 “legacy_real_export.json, json, 6:23 PM, 437 KB”）。
-        // Documents 里同时放着校园卡截图（2.7 种子）时网格有两项，按 label 找 Cell 仍稳定命中。
-        let fileCell = app.cells.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
-        if fileCell.exists {
-            fileCell.tap()
-        } else {
-            if !fileName.isHittable { app.swipeUp() }
-            fileName.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // （label 形如 “legacy_real_export.json, json”）。Documents 里同时放着校园卡截图（2.7 种子）时
+        // 网格有两项，按 label 找 Cell 仍稳定命中；每次重试都重新查询元素（点后 Cell 快照可能失效）。
+        var previewShown = false
+        for attempt in 0..<5 {
+            let fileCell = app.cells.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
+            if fileCell.exists && fileCell.isHittable {
+                let offset = attempt % 2 == 0 ? CGVector(dx: 0.5, dy: 0.5) : CGVector(dx: 0.5, dy: 0.32)
+                fileCell.coordinate(withNormalizedOffset: offset).tap()
+            } else if fileName.exists {
+                fileName.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            usleep(700_000)
+            previewShown = waitForPreviewOrAlert(app, timeout: 6)
+            if previewShown || app.alerts.firstMatch.exists { break }
         }
-
-        var previewShown = waitForPreviewOrAlert(app, timeout: 18)
         if !previewShown && app.alerts.firstMatch.exists {
             failForAlert(app, prefix: "选择文件后弹出导入错误提示")
             return
-        }
-        if !previewShown && fileCell.exists {
-            // 第一次点 Cell 未触发选中时，再点 Cell 中心一次
-            fileCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            previewShown = waitForPreviewOrAlert(app, timeout: 15)
-            if !previewShown && app.alerts.firstMatch.exists {
-                failForAlert(app, prefix: "选择文件后弹出导入错误提示")
-                return
-            }
         }
         if !previewShown {
             attachScreenshot(app, name: "02-after-tap-no-preview")
@@ -114,7 +111,7 @@ final class DocumentPickerImportUITests: XCTestCase {
         while Date() < deadline {
             if bar.exists || header.exists || title.exists { return true }
             if alert.exists { return false }
-            usleep(250_000)
+            usleep(200_000)
         }
         return false
     }

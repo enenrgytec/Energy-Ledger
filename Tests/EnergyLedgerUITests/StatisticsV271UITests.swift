@@ -5,6 +5,7 @@ import XCTest
 /// Documents/campus_card_7.png（真实校园卡流水截图）走「Vision OCR → 校园卡逐笔解析 → 批量入账」写入数据库（7 笔）：
 /// 12-25 09:32 -12.00、11:57 -2.00（合计 14.00）；12-24 08:27 -5.00、08:28 -0.80、08:29:10 -2.50、08:29:25 -2.50、23:32 -0.75（合计 11.55）。
 /// 随后在真实界面上验证：
+/// - 趋势柱通过「支出 / 收入」选项卡切换，一次只画一组柱、柱顶显示该指标金额（不并列双柱）；
 /// - 日统计 24 小时柱 + 柱顶金额 + 点 09 时只看 09 时账单、点 11 时只看 11 时账单；
 /// - 周统计 7 天柱 + 点周五只看 12-25（不是整周）、点周四只看 12-24；
 /// - 月统计按自然周 5 根柱 + 点第4周只看 12/21–12/27 的 7 笔；
@@ -52,19 +53,25 @@ final class StatisticsV271UITests: XCTestCase {
         let dayTitle = app.staticTexts["2026年12月25日"].firstMatch
         require(dayTitle.waitForExistence(timeout: 20), "日统计锚点未移动到 2026年12月25日", app: app)
 
-        // 09 时柱 ¥12.00（种子账单 09:32 -12.00）；同时等待种子 OCR 入库完成
+        // 默认「支出」选项卡：09 时柱 ¥12.00（种子账单 09:32 -12.00）；同时等待种子 OCR 入库完成
         let hour9Expense = anyElement(app, label: "09时 支出 ¥12.00")
         require(bringIntoView(hour9Expense, in: app, maxSwipes: 12), "日统计 09 时柱顶缺少「¥12.00」金额标签", app: app)
-        // 24 个小时桶全部存在（含零消费小时 ¥0.00 与两端 00时 / 23时），支出与收入两根柱子分别有标签
-        for label in ["00时 支出 ¥0.00", "00时 收入 ¥0.00", "09时 收入 ¥0.00", "11时 支出 ¥2.00",
-                      "15时 支出 ¥0.00", "23时 支出 ¥0.00", "23时 收入 ¥0.00"] {
-            require(anyElement(app, label: label).exists, "日统计 24 小时柱缺少「\(label)」", app: app)
+        // 24 个小时桶全部存在（含零消费小时 ¥0.00 与两端 00时 / 23时），当前选项卡只渲染支出柱
+        for label in ["00时 支出 ¥0.00", "11时 支出 ¥2.00", "15时 支出 ¥0.00", "23时 支出 ¥0.00"] {
+            require(anyElement(app, label: label).exists, "日统计 24 小时支出柱缺少「\(label)」", app: app)
         }
-        // 有消费的两根小时柱金额正确
-        for label in ["11时 支出 ¥2.00", "11时 收入 ¥0.00"] {
-            require(bringIntoView(anyElement(app, label: label), in: app, maxSwipes: 3), "日统计缺少「\(label)」", app: app)
+        require(bringIntoView(anyElement(app, label: "23时 支出 ¥0.00"), in: app, maxSwipes: 6), "日统计 23 时柱不可见", app: app)
+        attachScreenshot(app, name: "v271-01-day-24hour-expense-tab")
+
+        // 切到「收入」选项卡：每个小时桶都显示收入金额（种子无收入，均为 ¥0.00），支出柱不再同时渲染
+        require(selectMetric(app, "收入"), "趋势卡找不到「收入」选项卡", app: app)
+        for label in ["00时 收入 ¥0.00", "09时 收入 ¥0.00", "11时 收入 ¥0.00", "23时 收入 ¥0.00"] {
+            require(anyElement(app, label: label).exists, "日统计收入选项卡缺少「\(label)」", app: app)
         }
-        attachScreenshot(app, name: "v271-01-day-24hour-bar-amount-labels")
+        require(!anyElement(app, label: "09时 支出 ¥12.00").exists, "收入选项卡不应同时显示支出柱标签", app: app)
+        attachScreenshot(app, name: "v271-01b-day-income-tab")
+        require(selectMetric(app, "支出"), "趋势卡找不到「支出」选项卡", app: app)
+        require(bringIntoView(hour9Expense, in: app, maxSwipes: 6), "切回支出选项卡后 09 时柱不可见", app: app)
 
         // 点 09 时柱：只显示 09:00–09:59 的 1 笔（学一食堂一层10），不是当天全部
         require(bringIntoView(hour9Expense, in: app, maxSwipes: 4), "09 时柱滚动后不可见", app: app)
@@ -97,11 +104,19 @@ final class StatisticsV271UITests: XCTestCase {
         require(app.staticTexts["12月21日 - 12月27日"].firstMatch.waitForExistence(timeout: 15), "周统计区间不是 12月21日 - 12月27日", app: app)
         let friExpense = anyElement(app, label: "周五 支出 ¥14.00")
         require(bringIntoView(friExpense, in: app, maxSwipes: 12), "周统计周五柱顶缺少「¥14.00」金额标签", app: app)
-        for label in ["周一 支出 ¥0.00", "周一 收入 ¥0.00", "周四 支出 ¥11.55", "周四 收入 ¥0.00",
-                      "周五 收入 ¥0.00", "周六 支出 ¥0.00", "周日 支出 ¥0.00", "周日 收入 ¥0.00"] {
-            require(anyElement(app, label: label).exists, "周统计 7 天柱缺少「\(label)」", app: app)
+        for label in ["周一 支出 ¥0.00", "周四 支出 ¥11.55", "周六 支出 ¥0.00", "周日 支出 ¥0.00"] {
+            require(anyElement(app, label: label).exists, "周统计 7 天支出柱缺少「\(label)」", app: app)
         }
         attachScreenshot(app, name: "v271-03-week-7days-bar-amount-labels")
+
+        // 切「收入」选项卡验证周维度同样只画单指标柱
+        require(selectMetric(app, "收入"), "周统计找不到「收入」选项卡", app: app)
+        for label in ["周一 收入 ¥0.00", "周四 收入 ¥0.00", "周五 收入 ¥0.00", "周日 收入 ¥0.00"] {
+            require(anyElement(app, label: label).exists, "周统计收入选项卡缺少「\(label)」", app: app)
+        }
+        require(!anyElement(app, label: "周五 支出 ¥14.00").exists, "周统计收入选项卡不应同时显示支出柱", app: app)
+        require(selectMetric(app, "支出"), "周统计找不到「支出」选项卡", app: app)
+        require(bringIntoView(friExpense, in: app, maxSwipes: 6), "周统计切回支出后周五柱不可见", app: app)
 
         // 点周五柱：只显示 2026-12-25 当天 2 笔，绝不能显示整周
         require(bringIntoView(friExpense, in: app, maxSwipes: 4), "周五柱滚动后不可见", app: app)
@@ -137,11 +152,17 @@ final class StatisticsV271UITests: XCTestCase {
         require(app.staticTexts["2026年12月"].firstMatch.waitForExistence(timeout: 15), "月统计区间不是 2026年12月", app: app)
         let week4Expense = anyElement(app, label: "第4周 支出 ¥25.55")
         require(bringIntoView(week4Expense, in: app, maxSwipes: 12), "月统计第4周柱顶缺少「¥25.55」金额标签", app: app)
-        for label in ["第1周 支出 ¥0.00", "第1周 收入 ¥0.00", "第2周 支出 ¥0.00", "第3周 支出 ¥0.00",
-                      "第4周 收入 ¥0.00", "第5周 支出 ¥0.00", "第5周 收入 ¥0.00"] {
-            require(anyElement(app, label: label).exists, "月统计自然周柱缺少「\(label)」", app: app)
+        for label in ["第1周 支出 ¥0.00", "第2周 支出 ¥0.00", "第3周 支出 ¥0.00", "第5周 支出 ¥0.00"] {
+            require(anyElement(app, label: label).exists, "月统计自然周支出柱缺少「\(label)」", app: app)
         }
         attachScreenshot(app, name: "v271-05-month-weekly-bar-amount-labels")
+        require(selectMetric(app, "收入"), "月统计找不到「收入」选项卡", app: app)
+        for label in ["第1周 收入 ¥0.00", "第4周 收入 ¥0.00", "第5周 收入 ¥0.00"] {
+            require(anyElement(app, label: label).exists, "月统计收入选项卡缺少「\(label)」", app: app)
+        }
+        require(!anyElement(app, label: "第4周 支出 ¥25.55").exists, "月统计收入选项卡不应同时显示支出柱", app: app)
+        require(selectMetric(app, "支出"), "月统计找不到「支出」选项卡", app: app)
+        require(bringIntoView(week4Expense, in: app, maxSwipes: 6), "月统计切回支出后第4周柱不可见", app: app)
 
         // 点第4周柱：只显示 12/21–12/27 的 7 笔
         require(bringIntoView(week4Expense, in: app, maxSwipes: 4), "第4周柱滚动后不可见", app: app)
@@ -164,11 +185,17 @@ final class StatisticsV271UITests: XCTestCase {
         require(app.staticTexts["2026年"].firstMatch.waitForExistence(timeout: 15), "年统计区间不是 2026年", app: app)
         let decExpense = anyElement(app, label: "12月 支出 ¥25.55")
         require(bringIntoView(decExpense, in: app, maxSwipes: 12), "年统计 12 月柱顶缺少「¥25.55」金额标签", app: app)
-        for label in ["1月 支出 ¥0.00", "1月 收入 ¥0.00", "6月 支出 ¥0.00", "6月 收入 ¥0.00",
-                      "11月 支出 ¥0.00", "12月 收入 ¥0.00"] {
-            require(anyElement(app, label: label).exists, "年统计 12 个月柱缺少「\(label)」", app: app)
+        for label in ["1月 支出 ¥0.00", "6月 支出 ¥0.00", "11月 支出 ¥0.00"] {
+            require(anyElement(app, label: label).exists, "年统计 12 个月支出柱缺少「\(label)」", app: app)
         }
         attachScreenshot(app, name: "v271-07-year-12months-bar-amount-labels")
+        require(selectMetric(app, "收入"), "年统计找不到「收入」选项卡", app: app)
+        for label in ["1月 收入 ¥0.00", "6月 收入 ¥0.00", "12月 收入 ¥0.00"] {
+            require(anyElement(app, label: label).exists, "年统计收入选项卡缺少「\(label)」", app: app)
+        }
+        require(!anyElement(app, label: "12月 支出 ¥25.55").exists, "年统计收入选项卡不应同时显示支出柱", app: app)
+        require(selectMetric(app, "支出"), "年统计找不到「支出」选项卡", app: app)
+        require(bringIntoView(decExpense, in: app, maxSwipes: 6), "年统计切回支出后 12 月柱不可见", app: app)
 
         // 点 12 月柱：只显示 2026-12 的 7 笔
         require(bringIntoView(decExpense, in: app, maxSwipes: 4), "12 月柱滚动后不可见", app: app)
@@ -209,6 +236,24 @@ final class StatisticsV271UITests: XCTestCase {
                 return true
             }
             app.swipeDown()
+            usleep(300_000)
+        }
+        return false
+    }
+
+    /// 切换趋势柱的「支出 / 收入」选项卡：分段控件在图表卡片内，必要时双向小幅拖动使其可见。
+    private func selectMetric(_ app: XCUIApplication, _ title: String) -> Bool {
+        let button = app.segmentedControls.buttons[title].firstMatch
+        let screen = app.frame
+        for _ in 0..<12 {
+            if button.exists, button.isHittable,
+               button.frame.minY > screen.minY + 60, button.frame.maxY < screen.maxY - 80 {
+                button.tap()
+                usleep(400_000)
+                return true
+            }
+            let delta: CGFloat = button.exists && button.frame.midY < screen.midY ? 170 : -170
+            drag(app, by: delta)
             usleep(300_000)
         }
         return false

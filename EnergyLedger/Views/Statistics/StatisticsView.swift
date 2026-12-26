@@ -3,9 +3,16 @@ import Charts
 import SwiftData
 
 struct StatisticsView: View {
+    /// 趋势柱一次只显示一个指标，通过「支出 / 收入」选项卡切换，避免并列双柱把金额标签挤在一起。
+    private enum TrendMetric: String, CaseIterable {
+        case expense = "支出"
+        case income = "收入"
+    }
+
     @Environment(\.modelContext) private var context
     @StateObject private var vm = StatisticsViewModel()
     @State private var showDrilldown = false
+    @State private var trendMetric: TrendMetric = .expense
 
     var body: some View {
         NavigationStack {
@@ -186,8 +193,8 @@ struct StatisticsView: View {
         }
     }
 
-    /// 不同数据密度采用不同行数与字号：24 小时分 4 行 × 6 小时，12 个月分 2 行 × 6 个月，
-    /// 保证每根柱子（支出 / 收入两根并列柱）上方都有可读、互不重叠且不被裁切的金额标签。
+    /// 不同数据密度采用不同行数与字号：24 小时分 3 行 × 8 小时，12 个月分 2 行 × 6 个月。
+    /// 单指标单柱让每个时间桶独占整格宽度，金额标签可比并列双柱更大、更清晰且互不重叠。
     private struct TrendGrid {
         let chunkSize: Int
         let rowHeight: CGFloat
@@ -198,12 +205,28 @@ struct StatisticsView: View {
 
     private var trendGrid: TrendGrid {
         switch vm.period {
-        case .day: return TrendGrid(chunkSize: 6, rowHeight: 84, amountFont: 7.5, axisFont: 9.5, rowSpacing: 6)
-        case .week: return TrendGrid(chunkSize: 7, rowHeight: 184, amountFont: 7, axisFont: 10.5, rowSpacing: 0)
-        case .month: return TrendGrid(chunkSize: 6, rowHeight: 180, amountFont: 9, axisFont: 11, rowSpacing: 0)
-        case .year: return TrendGrid(chunkSize: 6, rowHeight: 96, amountFont: 8.5, axisFont: 10, rowSpacing: 6)
-        case .custom: return TrendGrid(chunkSize: 6, rowHeight: 160, amountFont: 8, axisFont: 10, rowSpacing: 6)
+        case .day: return TrendGrid(chunkSize: 8, rowHeight: 92, amountFont: 9, axisFont: 9.5, rowSpacing: 8)
+        case .week: return TrendGrid(chunkSize: 7, rowHeight: 184, amountFont: 10, axisFont: 10.5, rowSpacing: 0)
+        case .month: return TrendGrid(chunkSize: 6, rowHeight: 180, amountFont: 10.5, axisFont: 11, rowSpacing: 0)
+        case .year: return TrendGrid(chunkSize: 6, rowHeight: 100, amountFont: 9.5, axisFont: 10, rowSpacing: 6)
+        case .custom: return TrendGrid(chunkSize: 6, rowHeight: 160, amountFont: 9.5, axisFont: 10, rowSpacing: 6)
         }
+    }
+
+    private var trendMetricColor: Color {
+        trendMetric == .expense ? AppTheme.expenseRed : AppTheme.incomeGreen
+    }
+
+    private func trendValue(_ point: ChartPoint) -> Double {
+        trendMetric == .expense ? point.expense : point.income
+    }
+
+    private func trendAmount(_ point: ChartPoint) -> String {
+        trendMetric == .expense ? point.expenseLabel : point.incomeLabel
+    }
+
+    private func trendActive(_ point: ChartPoint) -> Bool {
+        trendMetric == .expense ? point.expenseDecimal > 0 : point.incomeDecimal > 0
     }
 
     private func trendRows(_ grid: TrendGrid) -> [[ChartPoint]] {
@@ -217,31 +240,32 @@ struct StatisticsView: View {
     private var trendCard: some View {
         let grid = trendGrid
         let rows = trendRows(grid)
-        let peak = vm.points.reduce(0.0) { max($0, max($1.expense, $1.income)) }
+        let peak = vm.points.reduce(0.0) { max($0, trendValue($1)) }
         // 为柱顶金额标签预留纵向空间（最高柱上方留出约 30% 余量），避免标签被图表顶部裁切
         let yMax = max(1.0, peak * 1.30)
         let rowsHeight = CGFloat(rows.count) * grid.rowHeight + CGFloat(max(0, rows.count - 1)) * grid.rowSpacing
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 Text(trendTitle).font(.headline).foregroundStyle(AppTheme.primaryText)
-                Spacer()
-                HStack(spacing: 10) {
-                    legendDot(AppTheme.expenseRed, "支出")
-                    legendDot(AppTheme.incomeGreen, "收入")
+                Spacer(minLength: 8)
+                Picker("柱状图指标", selection: $trendMetric) {
+                    ForEach(TrendMetric.allCases) { Text($0.rawValue).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .frame(width: 140)
+                .accessibilityLabel("柱状图指标")
             }
             Text(trendHint).font(.caption2).foregroundStyle(AppTheme.secondaryText)
             if rows.isEmpty {
                 EmptyStateView(icon: "chart.bar.xaxis", title: "当前周期暂无收支", subtitle: "记账后会自动生成完整时间桶（零消费显示 ¥0.00）")
             } else {
                 GeometryReader { geo in
-                    // 左侧纵轴占约 36pt，剩余宽度均分给每行的每个时间桶，标签宽度按桶宽动态收缩
+                    // 左侧纵轴占约 36pt，剩余宽度均分给每行的每个时间桶；单柱时标签占整格的 90%，清晰不相邻重叠
                     let plotWidth = max(140, geo.size.width - 36)
                     VStack(spacing: grid.rowSpacing) {
                         ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                             let slot = plotWidth / CGFloat(max(row.count, 1))
-                            // 同一时间桶支出/收入两根并列柱的中心间距约为 0.40 × 桶宽，标签宽度取 0.34 × 桶宽（居中于各自柱顶）保证互不重叠
-                            let labelWidth = max(9, slot * 0.34)
+                            let labelWidth = max(12, slot * 0.90)
                             trendRow(row, grid: grid, yMax: yMax, labelWidth: labelWidth)
                         }
                     }
@@ -253,37 +277,21 @@ struct StatisticsView: View {
         .glassSurface()
     }
 
-    private func legendDot(_ color: Color, _ text: String) -> some View {
-        HStack(spacing: 3) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(text).font(.caption2).foregroundStyle(AppTheme.secondaryText)
-        }
-    }
-
     private func trendRow(_ points: [ChartPoint], grid: TrendGrid, yMax: Double, labelWidth: CGFloat) -> some View {
         let labels = points.map(\.label)
-        let fontSize = grid.amountFont
+        let metricTitle = trendMetric.rawValue
+        let barColor = trendMetricColor
         let axisFont = grid.axisFont
         return Chart(points) { point in
-            BarMark(x: .value("时间", point.label), y: .value("支出", point.expense))
-                .foregroundStyle(by: .value("类型", "支出"))
-                .position(by: .value("类型", "支出"))
-                .cornerRadius(3)
+            BarMark(x: .value("时间", point.label), y: .value(metricTitle, trendValue(point)))
+                .foregroundStyle(barColor)
+                .cornerRadius(4)
                 // 柱子的无障碍标签与柱顶金额标签一致（Swift Charts 不把 annotation 文本放进辅助功能树）
-                .accessibilityLabel("\(point.label) 支出 \(point.expenseLabel)")
-                .annotation(position: .top, alignment: .center, spacing: 1) {
-                    amountTag(point.expenseLabel, active: point.expenseDecimal > 0, color: AppTheme.expenseRed, fontSize: fontSize, width: labelWidth)
-                }
-            BarMark(x: .value("时间", point.label), y: .value("收入", point.income))
-                .foregroundStyle(by: .value("类型", "收入"))
-                .position(by: .value("类型", "收入"))
-                .cornerRadius(3)
-                .accessibilityLabel("\(point.label) 收入 \(point.incomeLabel)")
-                .annotation(position: .top, alignment: .center, spacing: 1) {
-                    amountTag(point.incomeLabel, active: point.incomeDecimal > 0, color: AppTheme.incomeGreen, fontSize: fontSize, width: labelWidth)
+                .accessibilityLabel("\(point.label) \(metricTitle) \(trendAmount(point))")
+                .annotation(position: .top, alignment: .center, spacing: 2) {
+                    amountTag(trendAmount(point), active: trendActive(point), color: barColor, fontSize: grid.amountFont, width: labelWidth)
                 }
         }
-        .chartForegroundStyleScale(domain: ["支出", "收入"], range: [AppTheme.expenseRed, AppTheme.incomeGreen])
         .chartLegend(.hidden)
         .chartXScale(domain: labels)
         .chartYScale(domain: 0...yMax)
@@ -323,22 +331,15 @@ struct StatisticsView: View {
                                         handleTrendTap(at: value.location, in: frame, points: points)
                                     }
                             )
-                        // 并列柱时 Swift Charts 会把同一时间桶的支出/收入合并成一个辅助功能元素并忽略柱上的
-                        // accessibilityLabel，这里按柱宽铺一层透明辅助功能元素，逐根暴露「时间 支出/收入 金额」；
+                        // 单柱按时间桶宽度铺一层透明辅助功能元素，逐桶暴露「时间 支出/收入 金额」；
                         // allowsHitTesting(false) 保证点击仍落到下方柱形区域并命中同一时间桶。
                         ForEach(Array(points.enumerated()), id: \.offset) { index, point in
-                            let half = frame.width / CGFloat(max(points.count * 2, 1))
+                            let slot = frame.width / CGFloat(max(points.count, 1))
                             Color.clear
-                                .frame(width: half, height: frame.height)
-                                .position(x: frame.minX + half * CGFloat(index * 2) + half / 2, y: frame.midY)
+                                .frame(width: slot, height: frame.height)
+                                .position(x: frame.minX + slot * CGFloat(index) + slot / 2, y: frame.midY)
                                 .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("\(point.label) 支出 \(point.expenseLabel)")
-                                .allowsHitTesting(false)
-                            Color.clear
-                                .frame(width: half, height: frame.height)
-                                .position(x: frame.minX + half * CGFloat(index * 2 + 1) + half / 2, y: frame.midY)
-                                .accessibilityElement(children: .ignore)
-                                .accessibilityLabel("\(point.label) 收入 \(point.incomeLabel)")
+                                .accessibilityLabel("\(point.label) \(metricTitle) \(trendAmount(point))")
                                 .allowsHitTesting(false)
                         }
                     }

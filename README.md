@@ -258,6 +258,70 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - **公共仓库**：代码现为公开可见（用户明确要求改 public 以解除计费限制）。
 
 
+## 2.7.1 升级要点（统计时间粒度、柱状图金额标签、点击时间范围全面修复）
+
+> 图标：**未改动**。`AppIcon.appiconset` 仍为用户原始 Xcode 资产；本版未签名 IPA 内 `AppIcon60x60@2x.png` 34,741 B、`AppIcon76x76@2x~ipad.png` 51,496 B，与 2.7 完全一致。
+
+### 一、根因诊断（先诊断后修复）
+
+| 层 | 原实现（2.7） | 造成的问题 |
+|---|---|---|
+| 统计桶 `StatisticsService.chartPoints` | 日 = 1 个点（`12月24日`）；月 = 按天 `1…31`；周 7 天但点击按周期；年 12 月 | 日统计只有一根全天柱；月统计按天而不是按自然周 |
+| 点击 `StatisticsViewModel.select(point:)` | 按 `period` 决定范围：`.day` 整天、`.week` 整周、`.month` 整月、`.year` 该月 | 周统计点周五弹出整周账单；日无法定位某小时；月无法定位某周 |
+| 绘图 `StatisticsView.trendCard` | `BarMark`(支出) + `LineMark`(收入) + `PointMark`，无金额标签；`AxisMarks(values:.automatic(desiredCount: xAxisDesiredCount))` | 每根柱不显示金额；柱密时横轴标签被自动省略/挤压截断 |
+| 数据模型 `ChartPoint` | 仅 label/expense/income/start/end；缺桶类型、统一时间范围与笔数 | 顶部汇总、柱顶金额、点击列表各用各的口径 |
+
+### 二、统一图表数据模型与时间桶（底层）
+
+- `FinanceCalculationService` 新增 **`BucketSummary`**（`startDate/endDate/totalExpense/totalIncome/transactionCount/net/range`）与单次遍历 `accumulateBuckets`，与 `calculateRangeSummary` 完全同口径（仅 `isCounted`；支出减退款、单桶不小于 0；收入仅 `.income`；转账/方向未知/不计收支/失败/待付款按统一规则；金额全程 `Decimal`），并新增四个时间桶 API：
+  - `hourlySummaries`（日：24 个小时桶 `[H:00, H+1:00)`）
+  - `dailySummaries`（周：区间内每个自然日 `[00:00, 次日00:00)`）
+  - `weeklySummariesInMonth`（月：当月自然周，周一开头，首尾跨月周裁切到 `[当月1日, 下月1日)`）
+  - `monthlySummaries`（年：12 个自然月）
+- `ChartPoint`（所有柱状图共用：首页 7 日 + 统计日/周/月/年/自定义）统一携带：`id / periodType(.hour/.day/.week/.month/.custom) / label(displayLabel) / expense·income（Double 仅绘图）/ expenseDecimal·incomeDecimal（精确 Decimal）/ startDate / endDate / transactionCount / drilldownTitle / netBalance / expenseLabel / incomeLabel / range`。
+- `StatisticsViewModel.select(point:)` 只使用柱子自身 `[startDate, endDate)`：列表过滤 `transactionDate >= startDate && < endDate`（且 `hasAmount`、非 failed/pending）；顶部汇总 `calculateStatisticsRangeSummary(transactions:in: start...(end-0.001))`；标题 `point.drilldownTitle`。删除了按 `period` 取整周/整月的旧分支。
+
+### 三、四种统计粒度与点击时间范围（实测对应关系）
+
+| 统计 | 柱数 / 横轴 | 每个桶的时间范围 `[start, end)` | 顶部统计（不随点击改变） | 点击某柱打开 |
+|---|---|---|---|---|
+| 日 | **24** / `00时`…`23时` | 每小时 `[H:00, H+1:00)`；无交易小时保留且为 0 | 当天全天总支出 / 总收入 / 净结余 | 仅该小时账单；标题 `2026年12月25日 09:00–09:59`；顶部该小时三指标 |
+| 周 | **7** / `周一`…`周日` | 每个自然日 `[00:00, 次日00:00)` | 整周汇总 | 仅被点当天（周五 → `2026年12月25日（星期五）`，2 笔 ¥14.00；**绝不弹整周**） |
+| 月 | 当月自然周 **4~6**（示例 5） / `第1周`…`第5周` | 自然周裁切到当月：第4周 `12/21–12/27`、第5周 `12/28–12/31`（右边界 2027-01-01 00:00，不含 1/1） | 整月汇总 | 该周在当月内的账单（第4周 7 笔 ¥25.55） |
+| 年 | **12** / `1月`…`12月` | 每个自然月 `[1日, 下月1日)`；无交易月份为 0 | 全年汇总 | 该月账单（12 月 7 笔 ¥25.55） |
+| 自定义 | 按日分桶（≤24 点） | 区间内每桶自然日 | 区间汇总 | 该桶区间 |
+
+### 四、柱状图金额标签与自适应布局
+
+- **并列双柱**：支出（`AppTheme.expenseRed` 红）与收入（`AppTheme.incomeGreen` 绿）各自一根 `BarMark`，用 `position(by: "类型")` 并排，右上角图例「支出 / 收入」。
+- **每根柱直接显示金额**：两根柱各自 `.annotation(position: .top, alignment: .center, spacing: 1)`（`amountTag`）：`MoneyFormatter.string(Decimal)` 固定两位小数带 `¥`；零金额显示 `¥0.00`（灰色，>0 用该柱颜色）；`lineLimit(1)` + `minimumScaleFactor(0.45)` + `frame(width: labelWidth)`，不因拥挤取消标签。
+- **不裁切**：`yMax = max(1.0, peak * 1.30)` 预留顶部约 30% 空间，`chartPlotStyle { $0.padding(.top, 2) }`。
+- **按密度分行（`TrendGrid`）**：日 4 行 × 6 时（行高 84、金额字号 7.5、轴字号 9.5、行距 6）；周 1 行 × 7（184 / 7 / 10.5）；月 1 行 × 最多 6（180 / 9 / 11）；年 2 行 × 6（96 / 8.5 / 10）；自定义 2 行 × 6（160 / 8 / 10）。
+- **不同屏宽自适应**：`GeometryReader` 取实际宽度，`slot = plotWidth / rowCount`，`labelWidth = max(9, slot * 0.34)`（并列两柱中心距约 0.40×slot，保证同桶支出/收入标签并排不重叠）。
+- **横轴完整短标签**：`chartXScale(domain: labels)` + `AxisMarks(values: labels)` + `fixedSize(horizontal: true, vertical: false)` + `lineLimit(1)`；删除 `.automatic(desiredCount:)`，24 个小时点全部存在且标签不被稀疏/截断。
+- **点击定位**：每行 Chart 的 `.chartOverlay` 用 `SpatialTapGesture` → `handleTrendTap(at:in:points:)` 按该行横向位置 `slot` 计算桶下标 → `vm.select(point:)`（`ChartPoint.startDate/endDate` 决定范围）。
+- **无障碍**：并列柱时 Swift Charts 把同一时间桶的支出/收入合并为一个辅助功能元素并忽略 `BarMark.accessibilityLabel`（实测 run `51886215714` 仅见 `09时`）；新增透明辅助功能层按桶宽两半逐根暴露 `09时 支出 ¥12.00` / `09时 收入 ¥0.00`（`allowsHitTesting(false)` 不拦截点击，VoiceOver 与 UI 测试均可逐根读取）。
+
+### 五、2.7.1 验证数据（最终，云端实际运行）
+
+| 项目 | 命令 / 运行 | 结果 |
+|---|---|---|
+| 静态验收 | `python Tools/validate_project.py` | **89/89 PASS**（新增 8 条 2.7.1 断言：时间桶 API、四期粒度与短标签、点击统一范围、逐柱金额标签、密度分行、单测/UI 套件等） |
+| 反面探针 | `python Tools/validate_project.py --self-test` | **77/77 proven falsifiable**（新增 8 条 2.7.1 探针：小时桶缺失/周裁切删除/月退回按天/点击回退整周/收入标签删除/点击错行/单测删除/UI 测试删除） |
+| 单元测试 | `ui-verify.yml` run `51897411680`（提交 `5392ce83a3`） | **169 tests / 0 failures**、`** TEST SUCCEEDED **`（72.5 s）；其中新增 `StatisticsV271Tests` **6/6 通过**：日 24 小时桶+顶部全天、周 7 天点周五只含周五、月自然周裁切（2026-12 为 5 桶、2021-02 为 4 桶、2026-03 为 6 桶、闰年 2/29 右边界为 3/1）、年 12 月点某月只含该月、四期桶合计=顶部=统一财务 API、横轴短标签与金额两位小数含 `¥0.00` 正则 |
+| 模拟器 UI 测试 | 同上 run `51897411680` | **4 tests / 0 failures**、`** TEST SUCCEEDED **`（288.0 s）：新增 `StatisticsV271UITests.testStatisticsGranularityChartLabelsAndDrilldownForDayWeekMonthYear`（**122.9 s**）在 iPhone 17 Pro Max（iOS 26）真实界面用种子校园卡 7 笔逐项断言：日 24 小时柱各柱金额（含 `00时 ¥0.00`、`09时 支出 ¥12.00`、`11时 支出 ¥2.00`、`23时 收入 ¥0.00`）→ 点 09 时只显示 1 笔 ¥12.00/¥0.00/¥-12.00、点 11 时只显示 1 笔 ¥2.00 → 周 `周五 支出 ¥14.00`/`周四 支出 ¥11.55`/零金额 `¥0.00` → 点周五仅 2 笔（¥14.00/¥0.00/¥-14.00，不是整周）、点周四仅 5 笔 → 月 `第4周 支出 ¥25.55` 等 5 周柱 → 点第4周 7 笔（¥25.55/¥0.00/¥-25.55）→ 年 12 月 `12月 支出 ¥25.55` 等 12 栏 → 点 12 月 7 笔；同时回归 `BookkeepingV27UITests`（61.4 s + 37.8 s）与 `DocumentPickerImportUITests`（66.0 s，1116 笔 / 23 分类恢复全部通过） |
+| 模拟器界面截图 | run `51897411680` 的 `UI-Screenshots` 与 `ui-test-diagnostics` | `build/v271_screenshots/`：`v271-01-day-24hour-bar-amount-labels.png`（4 行 × 6 时，`00时…23时` 完整，每柱金额无重叠）、`v271-02-day-09hour-drilldown.png`、`v271-03-week-7days-bar-amount-labels.png`（`周一…周日`，`¥11.55`/`¥14.00` 柱顶）、`v271-04-week-friday-drilldown.png`、`v271-05-month-weekly-bar-amount-labels.png`（`第1周…第5周`）、`v271-06-month-week4-drilldown.png`、`v271-07-year-12months-bar-amount-labels.png`（2 行 × 6 月）、`v271-08-year-december-drilldown.png`；`build/v271_shots_final/{ui_dark,ui_light,ui_home}.png`（410,874 / 554,029 / 3,754,014 B） |
+| 未签名 IPA | `build-unsigned-ipa.yml` run `51894442013`（提交 `5392ce83a3`） | `** BUILD SUCCEEDED **`；`build/EnergyLedger-unsigned.ipa` **3,671,174 字节**（3.50 MB）、21 条目、主二进制 8,556,944 B（含 `hourlySummaries`/`dailySummaries`/`weeklySummariesInMonth`/`monthlySummaries` 符号，不含测试代码）、`Assets.car` 1,592,456 B、`AppIcon60x60@2x.png` 34,741 B / iPad 51,496 B（图标未改） |
+
+**验证期间修复的真实问题**（均非“改测试凑绿”）：① 线框旧断言 11 处与新 2.7.1 语义不一致（如 V22 第4周应为 12-21 的 50 + 12-23 的 20 + 12-24 的 30 = 100；V27 测试助手默认 12 点导致日范围偏移、全年合计应为 1209；`StatisticsTests` 需用 `startOfDay`）；② Swift Charts 并列柱导致 `BarMark.accessibilityLabel` 被合并忽略 → 增加透明辅助功能层逐柱暴露；③ `DocumentPickerImportUITests` 偶发首击被系统选择器过渡吞掉 → 稳定等待 + 每轮重新查询元素点击（最多 5 次）；④ 统计 UI 测试的单向滚动在切换周期后内容高度收缩时把页面推到底部 → 改双向小幅拖动 + 先等待元素出现。
+
+### 六、2.7.1 诚实边界
+
+- **真机**：全部验证在 iOS 26 模拟器（Xcode 26.3，iPhone 17 Pro Max，440×956 pt）完成；**未在真实 iPhone 上安装/运行**，未签名 IPA 不能直接装未越狱真机。
+- **不同屏宽**：仅验证了 iPhone 17 Pro Max 模拟器宽度（布局由 `GeometryReader` 动态计算 `slot` 与 `labelWidth`），未实测其它机型/横屏/最大动态字体档位。
+- **视觉检查**：基于模拟器真实截图目检与 UI 自动化元素坐标/文案断言，不含人工主观评分。
+- **数据**：UI 测试使用真实校园卡截图经 Vision OCR 入库的 7 笔（12-24 ¥11.55 / 12-25 ¥14.00，合计 ¥25.55）；单测另覆盖 4 周/5 周/6 周月份与闰年边界。
+
 ## 编译与运行
 
 1. 在 **macOS + Xcode 15.0+**（推荐 Xcode 16+ / iOS 26 SDK 以获得 Liquid Glass）打开 `EnergyLedger.xcodeproj`。

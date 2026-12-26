@@ -112,42 +112,24 @@ final class StatisticsViewModel: ObservableObject {
         refresh()
     }
 
-    /// 单击图表某一点：进入对应时间范围的完整账单详情，顶部显示该范围总支出 / 总收入 / 净结余。
-    /// 口径：
-    /// - 日统计：当天全部账单（00:00 至次日 00:00 前）；
-    /// - 周统计：整个自然周（周一至周日）；
-    /// - 月统计：整个自然月；
-    /// - 年统计：点击某个月的柱子 → 该月全部账单；
-    /// - 自定义：该柱子覆盖的区间。
-    /// 顶部汇总与下方列表使用同一个 range，统一走 FinanceCalculationService。
+    /// 单击任意一根柱子：只查询该柱子自身 [startDate, endDate) 时间桶内的账单（统一由 ChartPoint 携带），
+    /// 顶部总支出 / 总收入 / 净结余与下方列表使用同一个闭区间（末位为 endDate 前 1 毫秒），统一由 FinanceCalculationService 计算。
+    /// 2.7.1 对应关系：
+    /// - 日统计 24 小时柱 → 只显示该小时（如 12:00:00–12:59:59）的账单；
+    /// - 周统计 7 天柱 → 只显示被点击当天的账单（不再打开整周）；
+    /// - 月统计自然周柱 → 只显示该周在当月范围内的账单（首尾跨月周已裁切到当月）；
+    /// - 年统计 12 个月柱 → 只显示该月账单；
+    /// - 自定义 → 该柱子覆盖的区间。
     func select(point: ChartPoint) {
         let calendar = Calendar.current
-        let range: ClosedRange<Date>
-        let title: String
-        switch period {
-        case .day:
-            range = FinanceCalculationService.dayRange(for: anchorDate, calendar: calendar)
-            title = LedgerFormatters.yearMonthDay.string(from: anchorDate)
-        case .week:
-            range = FinanceCalculationService.weekRange(for: anchorDate, calendar: calendar)
-            let interval = FinanceCalculationService.weekInterval(for: anchorDate, calendar: calendar)
-            let weekEnd = interval.end.addingTimeInterval(-0.001)
-            title = "\(LedgerFormatters.yearMonthDay.string(from: interval.start)) - \(LedgerFormatters.monthDay.string(from: weekEnd))"
-        case .month:
-            range = FinanceCalculationService.monthRange(for: anchorDate, calendar: calendar)
-            title = LedgerFormatters.yearMonth.string(from: anchorDate)
-        case .year:
-            range = FinanceCalculationService.closedRange(
-                FinanceCalculationService.monthInterval(for: point.start, calendar: calendar)
-            )
-            title = LedgerFormatters.yearMonth.string(from: point.start)
-        case .custom:
-            range = point.start...point.end
-            title = point.drilldownTitle
-        }
+        let start = point.startDate
+        let end = max(start, point.endDate)
+        let upper = max(start, end.addingTimeInterval(-0.001))
+        let range = start...upper
         drilldownRange = range
         let valid = allTransactions.filter {
-            $0.hasAmount && $0.status != .failed && $0.status != .pending && range.contains($0.transactionDate)
+            $0.hasAmount && $0.status != .failed && $0.status != .pending
+                && $0.transactionDate >= start && $0.transactionDate < end
         }
         drilldownTransactions = valid.sorted { $0.transactionDate > $1.transactionDate }
         drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary(
@@ -155,7 +137,7 @@ final class StatisticsViewModel: ObservableObject {
             in: range,
             calendar: calendar
         )
-        drilldownTitle = title
+        drilldownTitle = point.drilldownTitle
     }
 
     /// 单击分类饼图/分类行：显示当前周期内该分类账单（含关联退款）。

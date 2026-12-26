@@ -410,14 +410,34 @@ def run_checks(root):
           "natural period intervals in FinanceCalculationService")
     stats_src = src("Services/StatisticsService.swift")
     seven_day_src = stats_src.split("static func sevenDayPoints(")[1].split("// MARK: - 图表数据点")[0] if "static func sevenDayPoints(" in stats_src else ""
-    check("2.2 statistics chart buckets follow natural periods (1 / 7 / monthDays / 12)",
+    check("2.7.1 statistics chart buckets follow unified periods (24 hours / 7 days / month weeks / 12 months)",
           all(token in stats_src for token in [
-              "drilldownTitle", "return (0..<7).map { offset in",
-              "let dayCount = calendar.range(of: .day, in: .month, for: interval.start)?.count ?? 30",
-              "return (0..<12).map { offset in",
-              "let interval = FinanceCalculationService.dayInterval(for: anchor, calendar: calendar)"])
-          and "range(for period: StatisticsPeriod" in stats_src,
-          "day=1, week=7, month=real days, year=12")
+              "enum StatisticsChartPeriodType: String, Sendable",
+              "let periodType: StatisticsChartPeriodType",
+              "let startDate: Date",
+              "let endDate: Date",
+              "let transactionCount: Int",
+              "let drilldownTitle: String",
+              "var displayLabel: String { label }",
+              "var netBalance: Decimal { incomeDecimal - expenseDecimal }",
+              "var expenseLabel: String { MoneyFormatter.string(expenseDecimal) }",
+              "var incomeLabel: String { MoneyFormatter.string(incomeDecimal) }",
+              "FinanceCalculationService.hourlySummaries(transactions: transactions, for: interval.start, calendar: calendar)",
+              "FinanceCalculationService.dailySummaries(transactions: transactions, in: interval, calendar: calendar)",
+              "FinanceCalculationService.weeklySummariesInMonth(transactions: transactions, for: interval.start, calendar: calendar)",
+              "FinanceCalculationService.monthlySummaries(transactions: transactions, for: interval.start, calendar: calendar)",
+              'label: "\(hour)时"',
+              "label: weekdayNames[index % weekdayNames.count]",
+              'let label = "第\(index + 1)周"',
+              'label: "\(month)月"',
+              'drilldownTitle: "\(dayText) \(hour):00–\(hour):59"',
+              'drilldownTitle: "\(yearMonthDay(bucket.startDate, calendar: calendar))（\(weekday)）"',
+              "periodType: .hour",
+              "periodType: .week",
+              "FinanceCalculationService.calculateRangeSummary("])
+          and "range(for period: StatisticsPeriod" in stats_src
+          and "let dayCount = calendar.range(of: .day, in: .month" not in stats_src,
+          "day=24 hour buckets, week=7 weekdays, month=natural weeks clipped to month, year=12 months; unified ChartPoint carries periodType/startDate/endDate/net/count/displayLabel")
     stats_view = src("Views/Statistics/StatisticsView.swift")
     check("2.2 chart single-tap drilldown (SpatialTapGesture) with no long-press/chartXSelection",
           all(token in stats_view for token in ["chartOverlay", "SpatialTapGesture()", ".gesture(", "handleTrendTap", "CategoryDonutChart"])
@@ -442,7 +462,7 @@ def run_checks(root):
               "return (0..<7).map { offset in",
               "let day = calendar.date(byAdding: .day, value: offset, to: interval.start) ?? interval.start",
               "for: day..<max(day, next),"])
-          and "NSDecimalNumber(decimal: expense).doubleValue" in stats_src,
+          and "NSDecimalNumber(decimal: bucket.totalExpense).doubleValue" in stats_src,
           "FinanceCalculationService.sevenDayInterval + StatisticsService.sevenDayPoints (7 buckets, isCounted)")
     check("2.4 home trend card renders all 7 date ticks and single-tap drilldown",
           all(token in dash_view for token in [
@@ -1000,15 +1020,16 @@ def run_checks(root):
               "var summary: FinanceRangeSummary? = nil", "summaryMetric(title: \"总支出\"",
               "summaryMetric(title: \"总收入\"", "title: \"净结余\"", "summary?.totalExpense ?? 0",
               "summary?.totalIncome ?? 0", "summary?.net ?? 0", "drilldown-range-title",
-              "summary: vm.drilldownSummary", " · 收支详情"])
+              "共 \(transactions.count) 笔账单", "summary: vm.drilldownSummary", " · 收支详情"])
           and all(token in stats_vm_src for token in [
               "@Published var drilldownSummary: FinanceRangeSummary?",
               "drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary(",
-              "FinanceCalculationService.weekRange(for: anchorDate",
-              "FinanceCalculationService.monthRange(for: anchorDate",
-              "FinanceCalculationService.closedRange(",
-              "FinanceCalculationService.monthInterval(for: point.start",
-              "drilldownRange = range"])
+              "let start = point.startDate",
+              "let end = max(start, point.endDate)",
+              "let range = start...upper",
+              "$0.transactionDate >= start && $0.transactionDate < end",
+              "drilldownRange = range",
+              "drilldownTitle = point.drilldownTitle"])
           and all(token in dash_vm_src for token in [
               "@Published var drilldownSummary: FinanceRangeSummary?",
               "drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary("])
@@ -1038,6 +1059,113 @@ def run_checks(root):
           and "oldStart" in v27_text and "coldStart" in v27_text
           and "warmDuration" in v27_text and "V27_PERF" in v27_text,
           "BookkeepingV27Tests (real campus card fixture + 1000/5000 before/after timing)")
+
+    # ===== 2.7.1 统计页面时间粒度 / 柱状图金额 / 点击交互 =====
+    finance_src = src("Services/FinanceCalculationService.swift")
+    v271_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "StatisticsV271Tests.swift")
+    v271_text = open(v271_tests, encoding="utf-8").read() if os.path.isfile(v271_tests) else ""
+    v271_ui_path = os.path.join(root, "Tests", "EnergyLedgerUITests", "StatisticsV271UITests.swift")
+    v271_ui_text = open(v271_ui_path, encoding="utf-8").read() if os.path.isfile(v271_ui_path) else ""
+    check("2.7.1 unified chart bucket APIs live in FinanceCalculationService (hours/day/week-in-month/month) with Decimal rules",
+          all(token in finance_src for token in [
+              "struct BucketSummary: Equatable, Sendable",
+              "static func hourlySummaries(",
+              "static func dailySummaries(",
+              "static func weeklySummariesInMonth(",
+              "static func monthlySummaries(",
+              "var net: Decimal { totalIncome - totalExpense }",
+              "for tx in transactions where isCounted(tx) {",
+              "accumulators[index].expense -= tx.amount",
+              "totalExpense: max(0, acc.expense)",
+              "let start = max(weekStart, month.start)",
+              "let end = min(weekEnd, month.end)"]),
+          "single-pass Decimal buckets that mirror calculateRangeSummary (refund subtracts, negative bucket clamped, cross-month weeks clipped to month)")
+    check("2.7.1 day=24 hours, week=7 weekdays, month=natural weeks (clipped), year=12 months with short x-axis labels",
+          all(token in stats_src for token in [
+              "FinanceCalculationService.hourlySummaries(transactions: transactions, for: interval.start, calendar: calendar)",
+              "FinanceCalculationService.dailySummaries(transactions: transactions, in: interval, calendar: calendar)",
+              "FinanceCalculationService.weeklySummariesInMonth(transactions: transactions, for: interval.start, calendar: calendar)",
+              "FinanceCalculationService.monthlySummaries(transactions: transactions, for: interval.start, calendar: calendar)",
+              'label: "\(hour)时"',
+              "label: weekdayNames[index % weekdayNames.count]",
+              'let label = "第\(index + 1)周"',
+              'label: "\(month)月"',
+              'drilldownTitle: "\(dayText) \(hour):00–\(hour):59"',
+              'drilldownTitle: "\\(yearMonthDay(bucket.startDate, calendar: calendar))（\\(weekday)）"'])
+          and "let dayCount = calendar.range(of: .day, in: .month" not in stats_src
+          and 'label: "\\(dayNumber)"' not in stats_src,
+          "statistics chart points use 24h / 7-weekday / month-week / 12-month labels instead of per-day or long ranges")
+    check("2.7.1 tap uses the tapped bucket's own [startDate,endDate) and drilldown summary matches the listed bills",
+          all(token in stats_vm_src for token in [
+              "let start = point.startDate",
+              "let end = max(start, point.endDate)",
+              "let range = start...upper",
+              "$0.transactionDate >= start && $0.transactionDate < end",
+              "FinanceCalculationService.calculateStatisticsRangeSummary(",
+              "drilldownRange = range",
+              "drilldownTitle = point.drilldownTitle"])
+          and "func select(point: ChartPoint)" in stats_vm_src
+          and "FinanceCalculationService.weekRange(for: anchorDate" not in stats_vm_src
+          and "FinanceCalculationService.monthRange(for: anchorDate" not in stats_vm_src
+          and "FinanceCalculationService.monthInterval(for: point.start" not in stats_vm_src,
+          "week day tap no longer opens the whole week; month tap uses the tapped natural-week bucket; single unified range")
+    check("2.7.1 every bar (expense & income) annotates exact amount on top with zero ¥0.00 and no overlap/clipping",
+          all(token in stats_view_src for token in [
+              "BarMark(x: .value(\"时间\", point.label), y: .value(\"支出\", point.expense))",
+              "BarMark(x: .value(\"时间\", point.label), y: .value(\"收入\", point.income))",
+              ".position(by: .value(\"类型\", \"支出\"))",
+              ".position(by: .value(\"类型\", \"收入\"))",
+              ".annotation(position: .top, alignment: .center, spacing: 1)",
+              "amountTag(point.expenseLabel, active: point.expenseDecimal > 0, color: AppTheme.expenseRed",
+              "amountTag(point.incomeLabel, active: point.incomeDecimal > 0, color: AppTheme.incomeGreen",
+              "private func amountTag(_ text: String",
+              "let yMax = max(1.0, peak * 1.30)",
+              ".chartYScale(domain: 0...yMax)",
+              "let slot = plotWidth / CGFloat(max(row.count, 1))",
+              "let labelWidth = max(11, slot / 2 - 2)",
+              ".frame(width: width)",
+              ".minimumScaleFactor(0.45)",
+              ".fixedSize(horizontal: true, vertical: false)"])
+          and "chartXSelection" not in stats_view_src and "onLongPressGesture" not in stats_view_src,
+          "grouped expense/income bars with per-bar ¥ labels (two decimals, zero ¥0.00), width-adaptive constrained label frames")
+    check("2.7.1 row grid adapts to density (24h 3x8, 12m 2x6) so labels never overlap",
+          all(token in stats_view_src for token in [
+              "private struct TrendGrid",
+              "case .day: return TrendGrid(chunkSize: 8, rowHeight: 88, amountFont: 7, axisFont: 9, rowSpacing: 8)",
+              "case .week: return TrendGrid(chunkSize: 7, rowHeight: 188, amountFont: 8, axisFont: 10.5, rowSpacing: 0)",
+              "case .month: return TrendGrid(chunkSize: 6, rowHeight: 184, amountFont: 9.5, axisFont: 11, rowSpacing: 0)",
+              "case .year: return TrendGrid(chunkSize: 6, rowHeight: 106, amountFont: 8.5, axisFont: 10, rowSpacing: 6)",
+              "AxisMarks(values: labels)",
+              "GeometryReader { geo in",
+              "handleTrendTap(at: value.location, in: frame, points: points)",
+              ".chartLegend(.hidden)",
+              "SpatialTapGesture()"])
+          and "xAxisDesiredCount" not in stats_view_src
+          and "LineMark" not in stats_view_src,
+          "density-specific rows/fonts, each row taps its own points; no automatic axis thinning that hides 24h points")
+    check("2.7.1 test suite covers 24-hour/weekday/week-monthly/yearly buckets, click ranges and labels",
+          all(f"func {name}" in v271_text for name in [
+              "testDayStatisticsBuilds24HourBucketsWithExpenseIncomeAndFullDayTopSummary",
+              "testWeekStatisticsSplitsSevenWeekdaysAndTapFridayShowsOnlyFriday",
+              "testMonthStatisticsGroupsByNaturalWeeksClippedToMonthBoundaries",
+              "testYearStatisticsBuildsTwelveMonthsAndTapMonthShowsOnlyThatMonth",
+              "testChartBucketsSumToTopSummaryAndMatchUnifiedFinanceForEveryPeriod",
+              "testChartAxisLabelsAreShortAndAmountLabelsAlwaysTwoDecimalsIncludingZero"])
+          and all(token in v271_text for token in [
+              "2026年12月24日 09:00–09:59", "2026年12月25日（星期五）",
+              "第4周", "第5周", "¥0.00",
+              "XCTAssertEqual(vm.drilldownTitle, \"2026年12月25日（星期五）\")",
+              "TransactionRepository.fetchAll(in: context)"]),
+          "StatisticsV271Tests (real SwiftData bills + unified finance assertions)")
+    check("2.7.1 simulator UI test drives real chart taps for day/week/month/year with seeded campus card data",
+          all(token in v271_ui_text for token in [
+              "ENERGYLEDGER_UITEST_SEED_CAMPUS", "ENERGYLEDGER_UITEST_SEED_RESET",
+              "09时 支出 ¥12.00", "11时 支出 ¥2.00", "周五 支出 ¥14.00", "周四 支出 ¥11.55",
+              "第4周 支出 ¥25.55", "12月 支出 ¥25.55", "第1周 支出 ¥0.00", "1月 支出 ¥0.00",
+              "2026年12月25日 09:00–09:59 · 收支详情", "2026年12月25日（星期五） · 收支详情",
+              "2026年12月 第4周（12月21日 - 12月27日） · 收支详情", "2026年12月 · 收支详情",
+              "共 1 笔账单", "共 2 笔账单", "共 5 笔账单", "共 7 笔账单"]),
+          "StatisticsV271UITests (seeded 7 real campus-card bills -> hour/day/week/month taps)")
     return checks
 
 
@@ -1176,6 +1304,32 @@ def self_test():
          "2.7 statistics drilldown shows range expense/income/net summary matching the listed bills"),
         ("2.7 v27 test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV27Tests.swift")),
          "2.7 test suite covers campus OCR real screenshot, chart labels, drilldown summary and paging performance"),
+        # ===== 2.7.1 反面探针 =====
+        ("2.7.1 hourly bucket API removed", lambda r: _replace(r, f"{APP}/Services/FinanceCalculationService.swift",
+            "static func hourlySummaries(", "static func legacyHourlySummaries("),
+         "2.7.1 unified chart bucket APIs live in FinanceCalculationService (hours/day/week-in-month/month) with Decimal rules"),
+        ("2.7.1 week clipping removed", lambda r: _replace(r, f"{APP}/Services/FinanceCalculationService.swift",
+            "let start = max(weekStart, month.start)", "let start = weekStart"),
+         "2.7.1 unified chart bucket APIs live in FinanceCalculationService (hours/day/week-in-month/month) with Decimal rules"),
+        ("2.7.1 month buckets revert to per-day", lambda r: _replace(r, f"{APP}/Services/StatisticsService.swift",
+            "FinanceCalculationService.weeklySummariesInMonth(transactions: transactions, for: interval.start, calendar: calendar)",
+            "FinanceCalculationService.dailySummaries(transactions: transactions, in: interval, calendar: calendar)"),
+         "2.7.1 day=24 hours, week=7 weekdays, month=natural weeks (clipped), year=12 months with short x-axis labels"),
+        ("2.7.1 week tap reverts to whole-week range", lambda r: _replace(r, f"{APP}/ViewModels/StatisticsViewModel.swift",
+            "let start = point.startDate", "let start = FinanceCalculationService.weekRange(for: anchorDate).lowerBound"),
+         "2.7.1 tap uses the tapped bucket's own [startDate,endDate) and drilldown summary matches the listed bills"),
+        ("2.7.1 income bar annotation removed", lambda r: _replace(r, f"{APP}/Views/Statistics/StatisticsView.swift",
+            "amountTag(point.incomeLabel, active: point.incomeDecimal > 0, color: AppTheme.incomeGreen, fontSize: fontSize, width: labelWidth)",
+            "EmptyView()"),
+         "2.7.1 every bar (expense & income) annotates exact amount on top with zero ¥0.00 and no overlap/clipping"),
+        ("2.7.1 tap helper ignores row points", lambda r: _replace(r, f"{APP}/Views/Statistics/StatisticsView.swift",
+            "handleTrendTap(at: value.location, in: frame, points: points)",
+            "handleTrendTap(at: value.location, in: frame, points: vm.points)"),
+         "2.7.1 row grid adapts to density (24h 3x8, 12m 2x6) so labels never overlap"),
+        ("2.7.1 v271 unit test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "StatisticsV271Tests.swift")),
+         "2.7.1 test suite covers 24-hour/weekday/week-monthly/yearly buckets, click ranges and labels"),
+        ("2.7.1 v271 UI test removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerUITests", "StatisticsV271UITests.swift")),
+         "2.7.1 simulator UI test drives real chart taps for day/week/month/year with seeded campus card data"),
         # ===== 2.4 反面探针 =====
         ("home trend reverts to single-day bucket", lambda r: _replace(r, f"{APP}/ViewModels/DashboardViewModel.swift",
             "StatisticsService.sevenDayPoints(transactions: all, endingOn: now, calendar: calendar)",
@@ -1228,9 +1382,9 @@ def self_test():
         ("week start drifts off Monday", lambda r: _replace(r, f"{APP}/Services/FinanceCalculationService.swift",
             "let daysFromMonday = (weekday + 5) % 7", "let daysFromMonday = weekday % 7"),
          "2.2 natural day/week/month/year intervals use Calendar half-open ranges"),
-        ("week buckets back to 8 points", lambda r: _replace(r, f"{APP}/Services/StatisticsService.swift",
-            "return (0..<7).map { offset in", "return (0..<8).map { offset in"),
-         "2.2 statistics chart buckets follow natural periods (1 / 7 / monthDays / 12)"),
+        ("2.7.1 hour buckets collapse to single daily label", lambda r: _replace(r, f"{APP}/Services/StatisticsService.swift",
+            'label: "\\(hour)时"', 'label: "全天"'),
+         "2.7.1 statistics chart buckets follow unified periods (24 hours / 7 days / month weeks / 12 months)"),
         ("long press selection brought back", lambda r: _append(r, f"{APP}/Views/Statistics/StatisticsView.swift",
             "\nprivate let v22ProbeSelection = chartXSelection\n"),
          "2.2 chart single-tap drilldown (SpatialTapGesture) with no long-press/chartXSelection"),

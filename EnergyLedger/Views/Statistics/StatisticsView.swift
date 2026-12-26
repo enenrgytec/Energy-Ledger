@@ -168,88 +168,179 @@ struct StatisticsView: View {
 
     private var trendTitle: String {
         switch vm.period {
-        case .day: return "当日收支"
+        case .day: return "当日每小时收支"
         case .week: return "本周每日收支"
-        case .month: return "本月每日收支"
+        case .month: return "本月每周收支"
         case .year: return "全年每月收支"
         case .custom: return "区间收支趋势"
         }
     }
 
-    private var xAxisDesiredCount: Int {
+    private var trendHint: String {
         switch vm.period {
-        case .week: return 7
-        case .month: return 6
-        case .year: return 12
-        case .day: return 1
-        case .custom: return 6
+        case .day: return "00时–23时 · 轻点柱子查看该小时账单"
+        case .week: return "周一至周日 · 轻点柱子查看当天账单"
+        case .month: return "按自然周（裁切到当月）· 轻点柱子查看该周账单"
+        case .year: return "1月–12月 · 轻点柱子查看该月账单"
+        case .custom: return "轻点柱子查看对应时间范围账单"
+        }
+    }
+
+    /// 不同数据密度采用不同行数与字号：24 小时分 3 行 × 8 小时，12 个月分 2 行 × 6 个月，
+    /// 保证每根柱子（支出 / 收入两根并列柱）上方都有可读、互不重叠且不被裁切的金额标签。
+    private struct TrendGrid {
+        let chunkSize: Int
+        let rowHeight: CGFloat
+        let amountFont: CGFloat
+        let axisFont: CGFloat
+        let rowSpacing: CGFloat
+    }
+
+    private var trendGrid: TrendGrid {
+        switch vm.period {
+        case .day: return TrendGrid(chunkSize: 8, rowHeight: 88, amountFont: 7, axisFont: 9, rowSpacing: 8)
+        case .week: return TrendGrid(chunkSize: 7, rowHeight: 188, amountFont: 8, axisFont: 10.5, rowSpacing: 0)
+        case .month: return TrendGrid(chunkSize: 6, rowHeight: 184, amountFont: 9.5, axisFont: 11, rowSpacing: 0)
+        case .year: return TrendGrid(chunkSize: 6, rowHeight: 106, amountFont: 8.5, axisFont: 10, rowSpacing: 6)
+        case .custom: return TrendGrid(chunkSize: 6, rowHeight: 168, amountFont: 8, axisFont: 10, rowSpacing: 6)
+        }
+    }
+
+    private func trendRows(_ grid: TrendGrid) -> [[ChartPoint]] {
+        let points = vm.points
+        guard !points.isEmpty else { return [] }
+        return stride(from: 0, to: points.count, by: grid.chunkSize).map { start in
+            Array(points[start..<min(start + grid.chunkSize, points.count)])
         }
     }
 
     private var trendCard: some View {
-        let hasData = vm.points.contains { $0.expense > 0 || $0.income > 0 }
+        let grid = trendGrid
+        let rows = trendRows(grid)
+        let peak = vm.points.reduce(0.0) { max($0, max($1.expense, $1.income)) }
+        // 为柱顶金额标签预留纵向空间（最高柱上方留出约 30% 余量），避免标签被图表顶部裁切
+        let yMax = max(1.0, peak * 1.30)
+        let rowsHeight = CGFloat(rows.count) * grid.rowHeight + CGFloat(max(0, rows.count - 1)) * grid.rowSpacing
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text(trendTitle).font(.headline).foregroundStyle(AppTheme.primaryText)
                 Spacer()
-                Text("轻点数据点查看账单").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                HStack(spacing: 10) {
+                    legendDot(AppTheme.expenseRed, "支出")
+                    legendDot(AppTheme.incomeGreen, "收入")
+                }
             }
-            if !hasData {
-                EmptyStateView(icon: "chart.bar.xaxis", title: "当前周期暂无收支", subtitle: "记账后会自动生成真实趋势")
+            Text(trendHint).font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            if rows.isEmpty {
+                EmptyStateView(icon: "chart.bar.xaxis", title: "当前周期暂无收支", subtitle: "记账后会自动生成完整时间桶（零消费显示 ¥0.00）")
             } else {
-                Chart(vm.points) { point in
-                    BarMark(x: .value("时间", point.label), y: .value("支出", point.expense))
-                        .foregroundStyle(AppTheme.energyBlue)
-                        .cornerRadius(4)
-                    LineMark(x: .value("时间", point.label), y: .value("收入", point.income))
-                        .foregroundStyle(AppTheme.incomeGreen)
-                        .interpolationMethod(.catmullRom)
-                    PointMark(x: .value("时间", point.label), y: .value("收入", point.income))
-                        .foregroundStyle(AppTheme.incomeGreen)
-                }
-                .frame(height: 210)
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: xAxisDesiredCount))
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading)
-                }
-                .chartLegend(position: .bottom)
-                .chartOverlay { proxy in
-                    GeometryReader { geo in
-                        if let plotAnchor = proxy.plotFrame {
-                            let frame = geo[plotAnchor]
-                            Rectangle()
-                                .fill(.clear)
-                                .contentShape(Rectangle())
-                                .gesture(
-                                    SpatialTapGesture()
-                                        .onEnded { value in
-                                            handleTrendTap(at: value.location, in: frame)
-                                        }
-                                )
+                GeometryReader { geo in
+                    // 左侧纵轴占约 36pt，剩余宽度均分给每行的每个时间桶，标签宽度按桶宽动态收缩
+                    let plotWidth = max(140, geo.size.width - 36)
+                    VStack(spacing: grid.rowSpacing) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                            let slot = plotWidth / CGFloat(max(row.count, 1))
+                            let labelWidth = max(11, slot / 2 - 2)
+                            trendRow(row, grid: grid, yMax: yMax, labelWidth: labelWidth)
                         }
                     }
                 }
+                .frame(height: max(rowsHeight, grid.rowHeight))
             }
         }
         .padding(16)
         .glassSurface()
     }
 
-    /// 单击数据点/柱形/日期区域即打开账单，无需长按或拖动。
-    private func handleTrendTap(at location: CGPoint, in frame: CGRect) {
-        guard !vm.points.isEmpty else { return }
-        if vm.points.count == 1 {
-            vm.select(point: vm.points[0])
-            showDrilldown = true
-            return
+    private func legendDot(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(text).font(.caption2).foregroundStyle(AppTheme.secondaryText)
         }
-        guard frame.width > 0 else { return }
+    }
+
+    private func trendRow(_ points: [ChartPoint], grid: TrendGrid, yMax: Double, labelWidth: CGFloat) -> some View {
+        let labels = points.map(\.label)
+        let fontSize = grid.amountFont
+        let axisFont = grid.axisFont
+        return Chart(points) { point in
+            BarMark(x: .value("时间", point.label), y: .value("支出", point.expense))
+                .foregroundStyle(by: .value("类型", "支出"))
+                .position(by: .value("类型", "支出"))
+                .cornerRadius(3)
+                // 柱子的无障碍标签与柱顶金额标签一致（Swift Charts 不把 annotation 文本放进辅助功能树）
+                .accessibilityLabel("\(point.label) 支出 \(point.expenseLabel)")
+                .annotation(position: .top, alignment: .center, spacing: 1) {
+                    amountTag(point.expenseLabel, active: point.expenseDecimal > 0, color: AppTheme.expenseRed, fontSize: fontSize, width: labelWidth)
+                }
+            BarMark(x: .value("时间", point.label), y: .value("收入", point.income))
+                .foregroundStyle(by: .value("类型", "收入"))
+                .position(by: .value("类型", "收入"))
+                .cornerRadius(3)
+                .accessibilityLabel("\(point.label) 收入 \(point.incomeLabel)")
+                .annotation(position: .top, alignment: .center, spacing: 1) {
+                    amountTag(point.incomeLabel, active: point.incomeDecimal > 0, color: AppTheme.incomeGreen, fontSize: fontSize, width: labelWidth)
+                }
+        }
+        .chartForegroundStyleScale(domain: ["支出", "收入"], range: [AppTheme.expenseRed, AppTheme.incomeGreen])
+        .chartLegend(.hidden)
+        .chartXScale(domain: labels)
+        .chartYScale(domain: 0...yMax)
+        .chartPlotStyle { plotArea in
+            plotArea.padding(.top, 2)
+        }
+        .chartXAxis {
+            AxisMarks(values: labels) { value in
+                AxisValueLabel {
+                    if let label = value.as(String.self) {
+                        Text(label)
+                            .font(.system(size: axisFont, weight: .medium, design: .rounded))
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3))
+        }
+        .frame(height: grid.rowHeight)
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                if let plotAnchor = proxy.plotFrame {
+                    let frame = geo[plotAnchor]
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture()
+                                .onEnded { value in
+                                    handleTrendTap(at: value.location, in: frame, points: points)
+                                }
+                        )
+                }
+            }
+        }
+    }
+
+    private func amountTag(_ text: String, active: Bool, color: Color, fontSize: CGFloat, width: CGFloat) -> some View {
+        Text(text)
+            .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+            .foregroundStyle(active ? color : AppTheme.secondaryText)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.45)
+            .frame(width: width)
+    }
+
+    /// 单击柱子：按横向位置定位到该行对应的时间桶（小时 / 天 / 周 / 月），只打开该桶自身范围的账单。
+    private func handleTrendTap(at location: CGPoint, in frame: CGRect, points: [ChartPoint]) {
+        guard !points.isEmpty, frame.width > 0 else { return }
         let relativeX = min(max(location.x - frame.minX, 0), frame.width - 0.001)
-        let slot = frame.width / CGFloat(vm.points.count)
-        let index = min(vm.points.count - 1, max(0, Int(relativeX / slot)))
-        vm.select(point: vm.points[index])
+        let slot = frame.width / CGFloat(points.count)
+        let index = min(points.count - 1, max(0, Int(relativeX / slot)))
+        vm.select(point: points[index])
         showDrilldown = true
     }
 

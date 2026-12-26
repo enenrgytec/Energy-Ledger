@@ -453,6 +453,139 @@ enum FinanceCalculationService {
         return totals
     }
 
+    // MARK: - 统计时间桶（2.7.1：小时 / 天 / 当月自然周 / 月）
+
+    /// 统计图表单个时间桶的收支汇总（金额全程 Decimal）。
+    /// 口径与 `calculateRangeSummary` 完全一致：仅 isCounted 账单；支出减退款且单桶不小于 0；收入只计 income；
+    /// 退款、转账、方向未知、失败/待付款、不计收支一律按统一规则处理。
+    struct BucketSummary: Equatable, Sendable {
+        let startDate: Date
+        let endDate: Date            // 不含
+        let totalExpense: Decimal
+        let totalIncome: Decimal
+        let transactionCount: Int
+
+        var net: Decimal { totalIncome - totalExpense }
+
+        /// 与 `calculateRangeSummary(in:)` 相同的闭区间（末位为结束前 1 毫秒）。
+        var range: ClosedRange<Date> {
+            startDate...max(startDate, endDate.addingTimeInterval(-0.001))
+        }
+    }
+
+    private struct BucketAccumulator {
+        var expense: Decimal = 0
+        var income: Decimal = 0
+        var count: Int = 0
+    }
+
+    /// 单次遍历把每笔有效账单落进首个命中的时间桶（桶按时间升序且互不重叠）。
+    private static func accumulateBuckets(
+        transactions: [Transaction],
+        ranges: [(start: Date, end: Date)]
+    ) -> [BucketSummary] {
+        var accumulators = Array(repeating: BucketAccumulator(), count: ranges.count)
+        guard !ranges.isEmpty else { return [] }
+        for tx in transactions where isCounted(tx) {
+            let date = tx.transactionDate
+            guard let index = ranges.firstIndex(where: { date >= $0.start && date < $0.end }) else { continue }
+            accumulators[index].count += 1
+            switch tx.type {
+            case .expense:
+                accumulators[index].expense += tx.amount
+            case .refund:
+                accumulators[index].expense -= tx.amount
+            case .income:
+                accumulators[index].income += tx.amount
+            default:
+                break
+            }
+        }
+        return zip(ranges, accumulators).map { range, acc in
+            BucketSummary(
+                startDate: range.start,
+                endDate: range.end,
+                totalExpense: max(0, acc.expense),
+                totalIncome: acc.income,
+                transactionCount: acc.count
+            )
+        }
+    }
+
+    /// 日统计：把某个自然日划分为 24 个小时桶 [00:00,01:00) … [23:00,次日 00:00)，无交易的小时也保留且金额为 0。
+    static func hourlySummaries(
+        transactions: [Transaction],
+        for day: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [BucketSummary] {
+        let interval = dayInterval(for: day, calendar: calendar)
+        let ranges: [(start: Date, end: Date)] = (0..<24).map { hour in
+            let start = calendar.date(byAdding: .hour, value: hour, to: interval.start)
+                ?? interval.start.addingTimeInterval(Double(hour) * 3_600)
+            let end = calendar.date(byAdding: .hour, value: hour + 1, to: interval.start)
+                ?? start.addingTimeInterval(3_600)
+            return (start, end)
+        }
+        return accumulateBuckets(transactions: transactions, ranges: ranges)
+    }
+
+    /// 任意区间内的每个自然日桶（周统计使用：周一到周日 7 天），无交易的日期保留为 0。
+    static func dailySummaries(
+        transactions: [Transaction],
+        in interval: DateInterval,
+        calendar: Calendar = .current
+    ) -> [BucketSummary] {
+        var ranges: [(start: Date, end: Date)] = []
+        var cursor = calendar.startOfDay(for: interval.start)
+        var guardCount = 0
+        while cursor < interval.end, guardCount < 400 {
+            let next = calendar.date(byAdding: .day, value: 1, to: cursor) ?? cursor.addingTimeInterval(86_400)
+            ranges.append((cursor, next))
+            cursor = next
+            guardCount += 1
+        }
+        return accumulateBuckets(transactions: transactions, ranges: ranges)
+    }
+
+    /// 月统计：把自然月按自然周（周一开头）分组，并把首尾跨月周裁切到当月范围 [当月 1 日, 下月 1 日)，
+    /// 上月/下月账单一律不计入，也不会重复计入。返回 4~6 个桶（按日历实际日期计算，不假定 4 或 5 周）。
+    static func weeklySummariesInMonth(
+        transactions: [Transaction],
+        for date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [BucketSummary] {
+        let month = monthInterval(for: date, calendar: calendar)
+        var ranges: [(start: Date, end: Date)] = []
+        var weekStart = weekInterval(for: month.start, calendar: calendar).start
+        var guardCount = 0
+        while weekStart < month.end, guardCount < 7 {
+            let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) ?? weekStart.addingTimeInterval(7 * 86_400)
+            let start = max(weekStart, month.start)
+            let end = min(weekEnd, month.end)
+            if start < end { ranges.append((start, end)) }
+            weekStart = weekEnd
+            guardCount += 1
+        }
+        return accumulateBuckets(transactions: transactions, ranges: ranges)
+    }
+
+    /// 年统计：把自然年划分为 12 个月桶 [1 月 1 日, 次年 1 月 1 日)，无交易月份保留为 0。
+    static func monthlySummaries(
+        transactions: [Transaction],
+        for date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [BucketSummary] {
+        let year = yearInterval(for: date, calendar: calendar)
+        let ranges: [(start: Date, end: Date)] = (0..<12).map { offset in
+            let start = calendar.date(byAdding: .month, value: offset, to: year.start)
+                ?? year.start.addingTimeInterval(Double(offset) * 28 * 86_400)
+            let end = calendar.date(byAdding: .month, value: offset + 1, to: year.start)
+                ?? start.addingTimeInterval(30 * 86_400)
+            return (start, end)
+        }
+        return accumulateBuckets(transactions: transactions, ranges: ranges)
+    }
+
     // MARK: - 汇总
 
     static func summary(

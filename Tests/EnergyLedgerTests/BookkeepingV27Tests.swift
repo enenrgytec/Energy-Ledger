@@ -559,79 +559,135 @@ final class BookkeepingV27Tests: XCTestCase {
         let categories = CategoryRepository.fetchAll(in: context)
         let date12_24 = day(2026, 12, 24)
 
-        // 日：当天全部账单（12-24）与顶部汇总
+        // 日（2.7.1）：顶部是当天全天汇总；24 根小时柱，点击某小时只显示该小时账单
         vm.period = .day
         vm.refresh()
-        XCTAssertEqual(vm.points.count, 1)
-        vm.select(point: vm.points[0])
-        XCTAssertEqual(vm.drilldownTitle, "2026年12月24日")
-        let daySummary = try XCTUnwrap(vm.drilldownSummary)
-        XCTAssertEqual(daySummary.totalExpense, Decimal(string: "40.00"), "30 + 待核实支出 15 - 退款 5；转账/不计收支/方向未知/失败/待付款不计入")
-        XCTAssertEqual(daySummary.totalIncome, Decimal(string: "100.00"))
-        XCTAssertEqual(daySummary.net, Decimal(string: "60.00"))
-        XCTAssertEqual(vm.drilldownRange?.lowerBound, FinanceCalculationService.dayRange(for: date12_24).lowerBound)
-        XCTAssertEqual(vm.drilldownTransactions.count, 7, "当天展示 7 笔有效账单（失败/待付款被排除）")
-        XCTAssertTrue(vm.drilldownTransactions.allSatisfy { $0.status != .failed && $0.status != .pending })
-        let dayFromList = FinanceCalculationService.calculateRangeSummary(
-            transactions: vm.drilldownTransactions, in: daySummary.start...daySummary.end
-        )
-        XCTAssertEqual(dayFromList, daySummary, "顶部汇总与列表使用同一范围、同一口径")
+        XCTAssertEqual(vm.points.count, 24)
+        XCTAssertEqual(vm.summary?.totalExpense, Decimal(string: "40.00"), "全天：30 + 待核实支出 15 - 退款 5；转账/不计收支/方向未知/失败/待付款不计入")
+        XCTAssertEqual(vm.summary?.totalIncome, Decimal(string: "100.00"))
+        XCTAssertEqual(vm.summary?.net, Decimal(string: "60.00"))
 
-        // 周：整个自然周 12-21 ~ 12-27
+        vm.select(point: vm.points[9]) // 09 时：dec24Expense 30
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月24日 09:00–09:59")
+        XCTAssertEqual(vm.drilldownTransactions.map(\.id), [dec24Expense.id])
+        let hour9 = try XCTUnwrap(vm.drilldownSummary)
+        XCTAssertEqual(hour9.totalExpense, Decimal(string: "30.00"))
+        XCTAssertEqual(hour9.totalIncome, 0)
+        XCTAssertEqual(hour9.net, Decimal(string: "-30.00"))
+        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 24, 9))
+        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2026, 12, 24, 10).addingTimeInterval(-0.001))
+
+        vm.select(point: vm.points[11]) // 11 时：仅退款 5 → 单小时支出不小于 0
+        XCTAssertEqual(vm.drilldownTransactions.map(\.id), [dec24Refund.id])
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, 0, "只有退款的小时支出不为负")
+        XCTAssertEqual(vm.drilldownSummary?.net, 0)
+
+        vm.select(point: vm.points[12]) // 12 时：转账 500 显示在账单列表但按统一规则不计入收支
+        XCTAssertEqual(vm.drilldownTransactions.map(\.id), [dec24Transfer.id])
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, 0)
+        XCTAssertEqual(vm.drilldownSummary?.totalIncome, 0)
+
+        vm.select(point: vm.points[13]) // 13 时：待核实支出 15 正常参与
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "15.00"))
+
+        vm.select(point: vm.points[15]) // 15 时：不计收支 20 → 列表可见、汇总为 0
+        XCTAssertEqual(vm.drilldownTransactions.map(\.id), [dec24Excluded.id])
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, 0)
+
+        vm.select(point: vm.points[16]) // 16 时：失败账单不进入列表
+        XCTAssertTrue(vm.drilldownTransactions.isEmpty)
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, 0)
+
+        // 周（2.7.1）：7 天柱；顶部是整周汇总，点击某天只显示当天（不再整周）
         vm.period = .week
         vm.refresh()
-        vm.select(point: vm.points[3])
-        XCTAssertEqual(vm.drilldownTitle, "2026年12月21日 - 12月27日")
-        let weekSummary = try XCTUnwrap(vm.drilldownSummary)
-        XCTAssertEqual(weekSummary.totalExpense, Decimal(string: "90.00"), "12-21 的 50 + 12-24 的 40")
-        XCTAssertEqual(weekSummary.totalIncome, Decimal(string: "100.00"))
-        XCTAssertEqual(weekSummary.net, Decimal(string: "10.00"))
-        let weekRange = FinanceCalculationService.weekRange(for: anchor)
-        XCTAssertEqual(vm.drilldownRange, weekRange)
-        XCTAssertTrue(vm.drilldownTransactions.allSatisfy { weekRange.contains($0.transactionDate) })
-        XCTAssertEqual(FinanceCalculationService.calculateRangeSummary(transactions: vm.drilldownTransactions, in: weekRange), weekSummary)
-        XCTAssertEqual(weekSummary, FinanceCalculationService.calculateWeeklySummary(transactions: all, for: anchor, calendar: cal))
-        let weekStat = StatisticsService.summarize(transactions: all, categories: categories, in: weekRange, calendar: cal)
-        XCTAssertEqual(weekStat.totalExpense, weekSummary.totalExpense)
-        XCTAssertEqual(weekStat.totalIncome, weekSummary.totalIncome)
+        XCTAssertEqual(vm.points.count, 7)
+        XCTAssertEqual(vm.summary?.totalExpense, Decimal(string: "90.00"), "整周：12-21 的 50 + 12-24 的 40")
+        XCTAssertEqual(vm.summary?.totalIncome, Decimal(string: "100.00"))
+        XCTAssertEqual(vm.summary?.net, Decimal(string: "10.00"))
 
-        // 月：整个自然月 12 月
+        vm.select(point: vm.points[4]) // 周五 12/25：当天无账单，不能弹出整周
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月25日（星期五）")
+        XCTAssertTrue(vm.drilldownTransactions.isEmpty, "点击周五必须只查 12-25，不能显示整周")
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, 0)
+        XCTAssertEqual(vm.drilldownSummary?.totalIncome, 0)
+        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 25))
+        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2026, 12, 26).addingTimeInterval(-0.001))
+
+        vm.select(point: vm.points[3]) // 周四 12/24：当天 7 笔有效账单
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月24日（星期四）")
+        XCTAssertEqual(vm.drilldownTransactions.count, 7, "12-24 当天有效账单（失败/待付款排除）")
+        let dec24Summary = try XCTUnwrap(vm.drilldownSummary)
+        XCTAssertEqual(dec24Summary.totalExpense, Decimal(string: "40.00"))
+        XCTAssertEqual(dec24Summary.totalIncome, Decimal(string: "100.00"))
+        XCTAssertEqual(dec24Summary.net, Decimal(string: "60.00"))
+        let dec24Range = FinanceCalculationService.dayRange(for: day(2026, 12, 24))
+        XCTAssertEqual(vm.drilldownRange, dec24Range)
+        XCTAssertEqual(FinanceCalculationService.calculateRangeSummary(transactions: vm.drilldownTransactions, in: dec24Range), dec24Summary, "顶部汇总与列表使用同一范围、同一口径")
+        XCTAssertEqual(dec24Summary, FinanceCalculationService.calculateDailySummary(transactions: all, for: day(2026, 12, 24), calendar: cal))
+        let weekStat = StatisticsService.summarize(transactions: all, categories: categories, in: FinanceCalculationService.weekRange(for: anchor), calendar: cal)
+        XCTAssertEqual(weekStat.totalExpense, vm.summary?.totalExpense)
+        XCTAssertEqual(weekStat.totalIncome, vm.summary?.totalIncome)
+
+        // 月（2.7.1）：按自然周 5 根柱，跨月周裁切到当月；点击某周只显示该周在当月内的账单
         vm.period = .month
         vm.refresh()
-        vm.select(point: vm.points[23])
-        XCTAssertEqual(vm.drilldownTitle, "2026年12月")
-        let monthSummary = try XCTUnwrap(vm.drilldownSummary)
-        XCTAssertEqual(monthSummary.totalExpense, Decimal(string: "210.00"), "10 + 50 + 40 + 70 + 40")
+        XCTAssertEqual(vm.points.count, 5)
+        XCTAssertEqual(vm.points.map(\.label), ["第1周", "第2周", "第3周", "第4周", "第5周"])
+        XCTAssertEqual(vm.summary?.totalExpense, Decimal(string: "210.00"), "整月：10 + 50 + 40 + 70 + 40")
+        XCTAssertEqual(vm.summary?.totalIncome, Decimal(string: "100.00"))
+        XCTAssertEqual(vm.summary?.net, Decimal(string: "-110.00"))
+
+        vm.select(point: vm.points[3]) // 第4周：12/21–12/27（整周都在 12 月内）
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月 第4周（12月21日 - 12月27日）")
+        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 21))
+        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2026, 12, 28).addingTimeInterval(-0.001))
+        XCTAssertEqual(vm.drilldownTransactions.count, 8, "第4周：12-21 的 50 + 12-24 的 7 笔")
+        let week4Summary = try XCTUnwrap(vm.drilldownSummary)
+        XCTAssertEqual(week4Summary.totalExpense, Decimal(string: "90.00"))
+        XCTAssertEqual(week4Summary.totalIncome, Decimal(string: "100.00"))
+        XCTAssertEqual(week4Summary.net, Decimal(string: "10.00"))
+        XCTAssertTrue(vm.drilldownTransactions.allSatisfy { $0.transactionDate >= day(2026, 12, 21) && $0.transactionDate < day(2026, 12, 28) })
+        XCTAssertEqual(FinanceCalculationService.calculateRangeSummary(transactions: vm.drilldownTransactions, in: try XCTUnwrap(vm.drilldownRange)), week4Summary)
+
+        vm.select(point: vm.points[4]) // 第5周：12/28–12/31（跨月周裁切到 12 月内）
+        XCTAssertEqual(vm.drilldownTitle, "2026年12月 第5周（12月28日 - 12月31日）")
+        XCTAssertEqual(vm.drilldownRange?.lowerBound, day(2026, 12, 28))
+        XCTAssertEqual(vm.drilldownRange?.upperBound, day(2027, 1, 1).addingTimeInterval(-0.001), "跨月周右边界停在当月最后一天")
+        XCTAssertEqual(Set(vm.drilldownTransactions.map(\.id)), Set([dec28.id, dec31.id]))
+        XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "110.00"), "12-28 的 70 + 12-31 的 40")
+        XCTAssertEqual(vm.drilldownSummary?.totalIncome, 0)
+        // 1 月 1 日的收入不能漏进 12 月任何一周
+        XCTAssertFalse(vm.drilldownTransactions.contains { $0.id == jan1.id })
+
+        let monthRange = FinanceCalculationService.monthRange(for: anchor)
+        let monthSummary = FinanceCalculationService.calculateStatisticsRangeSummary(transactions: all, in: monthRange, calendar: cal)
+        XCTAssertEqual(monthSummary.totalExpense, Decimal(string: "210.00"))
         XCTAssertEqual(monthSummary.totalIncome, Decimal(string: "100.00"))
         XCTAssertEqual(monthSummary.net, Decimal(string: "-110.00"))
-        let monthRange = FinanceCalculationService.monthRange(for: anchor)
-        XCTAssertEqual(vm.drilldownRange, monthRange)
-        XCTAssertEqual(vm.drilldownTransactions.count, 11, "12 月：10、30、100、5、500、15、10、20、50、70、40")
-        XCTAssertTrue(vm.drilldownTransactions.allSatisfy { monthRange.contains($0.transactionDate) })
-        XCTAssertEqual(FinanceCalculationService.calculateRangeSummary(transactions: vm.drilldownTransactions, in: monthRange), monthSummary)
+        XCTAssertEqual(vm.summary?.totalExpense, monthSummary.totalExpense)
         XCTAssertEqual(monthSummary, FinanceCalculationService.calculateMonthlySummary(transactions: all, for: anchor, calendar: cal))
-        let monthStat = StatisticsService.summarize(transactions: all, categories: categories, in: monthRange, calendar: cal)
-        XCTAssertEqual(monthStat.totalExpense, monthSummary.totalExpense)
-        XCTAssertEqual(monthStat.totalIncome, monthSummary.totalIncome)
-        XCTAssertEqual(monthStat.net, monthSummary.net)
 
-        // 年：点击 12 月 → 该月全部账单及汇总（与月一致）
+        // 年：12 个月柱；顶部全年汇总；点击某月只显示该月账单
         vm.period = .year
         vm.refresh()
-        vm.select(point: vm.points[11])
+        XCTAssertEqual(vm.points.count, 12)
+        XCTAssertEqual(vm.points.map(\.label), (1...12).map { "\($0)月" })
+        XCTAssertEqual(vm.summary?.totalExpense, Decimal(string: "1169.00"), "全年 210 + 11-30 的 999（不含 2027 年）")
+        XCTAssertEqual(vm.summary?.totalIncome, Decimal(string: "100.00"))
+
+        vm.select(point: vm.points[11]) // 12 月
         XCTAssertEqual(vm.drilldownTitle, "2026年12月")
         XCTAssertEqual(vm.drilldownSummary, monthSummary)
         XCTAssertEqual(vm.drilldownTransactions.count, 11)
         XCTAssertEqual(vm.drilldownRange, monthRange)
 
-        // 年：点击 11 月 → 仅 11-30 的 999（不含 12 月）
-        vm.select(point: vm.points[10])
+        vm.select(point: vm.points[10]) // 11 月：仅 11-30 的 999
         XCTAssertEqual(vm.drilldownTitle, "2026年11月")
         XCTAssertEqual(vm.drilldownSummary?.totalExpense, Decimal(string: "999.00"))
         XCTAssertEqual(vm.drilldownTransactions.map(\.id), [nov30.id])
 
-        // 年：点击 1 月（2026-01）无账单 → 汇总为 0、列表为空，而不是错月
-        vm.select(point: vm.points[0])
+        vm.select(point: vm.points[0]) // 1 月（2026-01）无账单
         XCTAssertEqual(vm.drilldownTitle, "2026年1月")
         XCTAssertEqual(vm.drilldownSummary?.totalExpense, 0)
         XCTAssertTrue(vm.drilldownTransactions.isEmpty)

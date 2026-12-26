@@ -52,7 +52,7 @@ jobs:
           grep -q 'BUILD SUCCEEDED' "$RUNNER_TEMP/app_build.log"
 
       - name: Launch and capture dark/light screenshots
-        timeout-minutes: 16
+        timeout-minutes: 22
         run: |
           set -euo pipefail
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/EnergyLedger.app"
@@ -91,11 +91,19 @@ jobs:
           # simctl bootstatus -b 会等待模拟器完整启动（含 SpringBoard 与首次数据迁移），
           # 比「state == Booted + launchctl print gui/501」可靠：后者在 iOS 26 模拟器上恒返回 rc=64，
           # 曾导致 SpringBoard 未就绪时就 launch，90 秒超时失败。
-          rc, _ = run(["xcrun", "simctl", "bootstatus", udid, "-b"], timeout=300)
-          if rc != 0:
+          # bootstatus -b 超时后设备可能已处于 Booted，但 SpringBoard 仍未就绪；
+          # 此时直接 boot 会返回 405（Unable to boot device in current state: Booted），
+          # 必须先 shutdown 该设备再冷启动，才能真正恢复模拟器服务。
+          booted = False
+          for boot_attempt in range(1, 4):
+              rc, _ = run(["xcrun", "simctl", "bootstatus", udid, "-b"], timeout=180)
+              if rc == 0:
+                  booted = True
+                  break
+              print(f"WARN bootstatus attempt {boot_attempt} failed, force shutdown and reboot", flush=True)
+              run(["xcrun", "simctl", "shutdown", udid], timeout=90)
               run(["xcrun", "simctl", "boot", udid], timeout=90)
-              rc, _ = run(["xcrun", "simctl", "bootstatus", udid, "-b"], timeout=300)
-          if rc != 0:
+          if not booted:
               raise SystemExit("simulator boot timeout")
 
           installed = False

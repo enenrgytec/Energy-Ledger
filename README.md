@@ -293,14 +293,14 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 
 ### 四、柱状图金额标签与自适应布局
 
-- **并列双柱**：支出（`AppTheme.expenseRed` 红）与收入（`AppTheme.incomeGreen` 绿）各自一根 `BarMark`，用 `position(by: "类型")` 并排，右上角图例「支出 / 收入」。
-- **每根柱直接显示金额**：两根柱各自 `.annotation(position: .top, alignment: .center, spacing: 1)`（`amountTag`）：`MoneyFormatter.string(Decimal)` 固定两位小数带 `¥`；零金额显示 `¥0.00`（灰色，>0 用该柱颜色）；`lineLimit(1)` + `minimumScaleFactor(0.45)` + `frame(width: labelWidth)`，不因拥挤取消标签。
-- **不裁切**：`yMax = max(1.0, peak * 1.30)` 预留顶部约 30% 空间，`chartPlotStyle { $0.padding(.top, 2) }`。
-- **按密度分行（`TrendGrid`）**：日 4 行 × 6 时（行高 84、金额字号 7.5、轴字号 9.5、行距 6）；周 1 行 × 7（184 / 7 / 10.5）；月 1 行 × 最多 6（180 / 9 / 11）；年 2 行 × 6（96 / 8.5 / 10）；自定义 2 行 × 6（160 / 8 / 10）。
-- **不同屏宽自适应**：`GeometryReader` 取实际宽度，`slot = plotWidth / rowCount`，`labelWidth = max(9, slot * 0.34)`（并列两柱中心距约 0.40×slot，保证同桶支出/收入标签并排不重叠）。
+- **「支出 / 收入」选项卡切换单柱**（按用户反馈改为不并列双柱）：趋势卡右上角 `Picker("柱状图指标", selection: $trendMetric)` 分段切换，一次只画一组 `BarMark`（支出红 `AppTheme.expenseRed` / 收入绿 `AppTheme.incomeGreen`），每个时间桶独占整格宽度，柱顶标签空间翻倍、不拥挤。
+- **每根柱直接显示金额**：当前指标 `.annotation(position: .top, alignment: .center, spacing: 2)`（`amountTag`）：`MoneyFormatter.string(Decimal)` 固定两位小数带 `¥`；零金额显示 `¥0.00`（灰色，>0 用该柱颜色）；`lineLimit(1)` + `minimumScaleFactor(0.45)` + `frame(width: labelWidth)`，不因拥挤取消标签。
+- **不裁切**：`yMax = max(1.0, peak * 1.30)`（峰值按当前选项卡指标计算）预留顶部约 30% 空间，`chartPlotStyle { $0.padding(.top, 2) }`。
+- **按密度分行（`TrendGrid`）**：日 3 行 × 8 时（行高 92、金额字号 9、轴字号 9.5、行距 8）；周 1 行 × 7（184 / 10 / 10.5）；月 1 行 × 最多 6（180 / 10.5 / 11）；年 2 行 × 6（100 / 9.5 / 10）；自定义 2 行 × 6（160 / 9.5 / 10）。
+- **不同屏宽自适应**：`GeometryReader` 取实际宽度，`slot = plotWidth / rowCount`，`labelWidth = max(12, slot * 0.90)`（单柱居中，相邻标签留 10% 间隙不重叠）。
 - **横轴完整短标签**：`chartXScale(domain: labels)` + `AxisMarks(values: labels)` + `fixedSize(horizontal: true, vertical: false)` + `lineLimit(1)`；删除 `.automatic(desiredCount:)`，24 个小时点全部存在且标签不被稀疏/截断。
-- **点击定位**：每行 Chart 的 `.chartOverlay` 用 `SpatialTapGesture` → `handleTrendTap(at:in:points:)` 按该行横向位置 `slot` 计算桶下标 → `vm.select(point:)`（`ChartPoint.startDate/endDate` 决定范围）。
-- **无障碍**：并列柱时 Swift Charts 把同一时间桶的支出/收入合并为一个辅助功能元素并忽略 `BarMark.accessibilityLabel`（实测 run `51886215714` 仅见 `09时`）；新增透明辅助功能层按桶宽两半逐根暴露 `09时 支出 ¥12.00` / `09时 收入 ¥0.00`（`allowsHitTesting(false)` 不拦截点击，VoiceOver 与 UI 测试均可逐根读取）。
+- **点击定位**：每行 Chart 的 `.chartOverlay` 用 `SpatialTapGesture` → `handleTrendTap(at:in:points:)` 按该行横向位置 `slot` 计算桶下标 → `vm.select(point:)`（`ChartPoint.startDate/endDate` 决定范围）；切换支出/收入选项卡不改变点击时间范围，详情仍显示总支出/总收入/净结余。
+- **无障碍**：透明辅助功能层按时间桶宽度逐桶暴露「时间 当前指标 金额」（如 `09时 支出 ¥12.00`、`09时 收入 ¥0.00`），`allowsHitTesting(false)` 不拦截点击，VoiceOver 与 UI 测试均可逐桶读取。
 
 ### 五、2.7.1 验证数据（最终，云端实际运行）
 

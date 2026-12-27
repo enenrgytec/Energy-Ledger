@@ -31,6 +31,15 @@ final class DailyCalendarV28UITests: XCTestCase {
         require(statsTab.waitForExistence(timeout: 40), "启动后未出现底部 Tab", app: app)
         statsTab.tap()
 
+        // 每日消费日历位于统计页下方，LazyVGrid 单元格需要先滚动进入视口才会出现在辅助功能树
+        var calendarReached = false
+        for _ in 0..<16 {
+            if app.buttons["calendar-day-\(todayDay)"].firstMatch.exists { calendarReached = true; break }
+            drag(app, by: -220)
+            usleep(250_000)
+        }
+        require(calendarReached, "统计页未显示每日消费日历单元格", app: app)
+
         // 等待两张真实截图完成 Vision OCR 并入库：当日日历格显示淘宝闪购支出 ¥15.30
         let todayCell = app.buttons["calendar-day-\(todayDay)"].firstMatch
         let seeded = (0..<30).contains { _ in

@@ -322,6 +322,59 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 - **视觉检查**：基于模拟器真实截图目检与 UI 自动化元素坐标/文案断言，不含人工主观评分。
 - **数据**：UI 测试使用真实校园卡截图经 Vision OCR 入库的 7 笔（12-24 ¥11.55 / 12-25 ¥14.00，合计 ¥25.55）；单测另覆盖 4 周/5 周/6 周月份与闰年边界。
 
+## 2.8 升级要点（淘宝闪购与微信收款 OCR 专项适配、每日消费日历轻点详情）
+
+### 一、统一 OCR 页面感知分流（不再所有截图共用通用关键词）
+
+新增 `ScreenshotRecognitionService`，由 `TransactionParser.parse`、`TransactionService.process`、`ImageTransactionRecognitionService.recognize` 统一调用。`detectPageKind(lines:)` 先按页面结构判定类型，再分流到专用解析器，统一产出 `TransactionDraft`，由 `TransactionIngestionService.ingest` 写入 SwiftData：
+
+| 页面类型 | 解析器 | 关键行为 |
+|---|---|---|
+| 淘宝闪购订单页 | `TaobaoFlashOrderParser` | 按 OCR `boundingBox.midY` 与水平带合并文本，完整保留括号门店名；金额只取「实付」 |
+| 微信收款结果页 | `WeChatReceiptParser` | 强收入语义优先，金额取主体大号金额、排除零钱余额，时间优先「收款时间」 |
+| 校园卡流水页 | `CampusCardOCRService` | 保持原有坐标切分多笔逻辑 |
+| 微信付款 / 支付宝 / 通用页 | `TransactionParser.parseCore` | 保持原有规则与方向优先级 |
+| 非交易页面 | — | 拒绝入账 |
+
+交易方向优先级统一为：**页面明确交易方向 > 主体提示文字 > 交易状态 > 普通关键词**；`TransactionDirectionClassifier.strongIncomeKeywords` 增加 `你已收款`、`已收款`、`资金已存入零钱`、`你收到了`、`已收到款项`，确保明确收入语义压过「转账时间」「零钱」。
+
+### 二、两张真实截图 OCR 实测结果
+
+均使用用户提供的原始 PNG（`Tests/Fixtures/taobao_flash_order.png` 1320×2868、`wechat_receipt.png` 1320×2868），经 Apple Vision `.accurate` 真实识别后直接自动入账，不弹核实页、不要求手动确认：
+
+| 截图 | 平台 | 商户/对方 | 类型 | 金额 | 分类 | 账户 | 时间 / 状态 | 来源 |
+|---|---|---|---|---|---|---|---|---|
+| 淘宝闪购订单详情（`IMG_9879.PNG`） | 淘宝闪购 | **张正发茶餐厅（西青大学城店）** | 支出 | **¥15.30**（实付） | 餐饮美食 | — | 截图时间 / 已完成 | 淘宝闪购截图 |
+| 微信收款结果（`IMG_9883.PNG`） | 微信 | 微信收款（不编造对方） | 收入 | **¥14.70** | 资金往来 | 微信零钱 | **2026-12-26 18:15:27**（收款时间，优先于转账时间 18:15:21）/ 已收款 | 微信收款截图 |
+
+- 淘宝闪购金额严格取「实付」，排除「总优惠 ¥46.2」「再下单 34.7 元」「15.3/100 元」「实付满 15 元」；商户黑名单覆盖「复制」「联系商家」「再买一单」「订单已送达」「订单信息」「价格明细」「评价」等按钮与状态词。
+- 微信收款真实 Vision OCR 在深色页将 `¥` 误读为 `·14.70`，`WeChatReceiptParser.amountPattern` 允许货币符号被 OCR 误读为 `[¥￥·•∙・]`，但严格要求两位小数并用坐标带排除「零钱余额」、状态栏时间与日期。
+- `TransactionDraft.sourceLabel` 新增精准来源标签；收入统一设 `includeInBudget = false`（微信收款不进入预算支出，但进入收入统计）。
+
+### 三、每日消费日历交互与详情
+
+- `StatisticsView` 日历单元格改为 SwiftUI `Button` + `.contentShape(Rectangle())` + `accessibilityIdentifier("calendar-day-\(cell.day)")`，**零消费日期同样可轻点**（无需长按、无需二次「查看」按钮），点后立即 `.sheet` 打开当天明细。
+- `StatisticsViewModel.select(day:)` 使用本地时区自然日半开区间 `[startOfDay, 次日 startOfDay)` 查询交易，汇总调用 `FinanceCalculationService.calculateStatisticsRangeSummary`，标题由 `StatisticsService.dayDetailTitle(for:)` 生成（如 `2026年12月25日 星期五`）。
+- 详情顶部四项指标：**当日总支出 / 当日总收入 / 当日净结余 / 当日交易笔数**；下方列出当天全部交易；空白日期显示 `¥0.00` 与「这一天还没有记账记录」。
+- 金额全程 `Decimal`，退款冲减支出，转账与方向未知记录不参与收支预算；日历随真实账单实时刷新。
+
+### 四、2.8 验证数据
+
+| 项目 | 运行 | 结果 |
+|---|---|---|
+| 静态验收 / 反面探针 | `python Tools/validate_project.py` / `--self-test` | **96/96 PASS**，**89/89 proven falsifiable**（新增 7 条 2.8 断言与 9 条 2.8 反面探针） |
+| 单元测试 | `ui-verify.yml` run `52106786765`（提交 `7166736605`） | **174 tests / 0 failures**、`** TEST SUCCEEDED **`；`ScreenshotRecognitionV28Tests` 5/5、`OCRIntegrationTests` 真实截图清单全部通过；`testBothRealScreenshotsFeedUnifiedFinanceAndDailyCalendar` 实测首页本月支出 ¥15.30、本月收入 ¥14.70、净结余 ¥-0.60 |
+| 模拟器 UI 测试 | 同上 run `52106786765` | `DailyCalendarV28UITests` **32.633 s 通过**：轻点淘宝支出日断言 `总支出 ¥15.30 / 总收入 ¥0.00 / 净结余 ¥-15.30 / 交易笔数 1 笔` 与完整店名；轻点 12-26 微信收款日断言 `总支出 ¥0.00 / 总收入 ¥14.70 / 净结余 ¥14.70 / 1 笔`；轻点空白日断言 `¥0.00` 与「这一天还没有记账记录」；`StatisticsV271UITests` 119.566 s、`BookkeepingV27UITests` 2/2 均通过 |
+| 截图 | `build/v28_screenshots/` | `v28-01-taobao-expense-day.png`、`v28-02-wechat-income-day.png`、`v28-03-empty-calendar-day.png` 与 `ui_dark.png` / `ui_light.png` / `ui_home.png` |
+
+**验证期间修复的真实问题**：① `WeChatReceiptParser` `zone.max` 返回可选导致编译错误 → `guard let best = ... else`；② 真实 Vision OCR 把 `¥14.70` 读成 `·14.70` → 扩展货币符号容错并补结构化单测；③ `DailyCalendarV28UITests` 未滚动到 `LazyVGrid` 日历单元格导致元素不存在 → 先滚动到日历格；④ `DocumentPickerImportUITests` 在 2.8 把两张截图放入 Documents 后图标网格变 2×2，iOS 26 系统选择器间歇性吞点击（失败合成事件证实 5 次点击均无回调）→ 在测试中用选择器自带搜索框过滤为唯一结果并增加确认按钮兜底。
+
+### 五、2.8 诚实边界
+
+- **真机**：全部验证在 iOS 26 模拟器（Xcode 26.3，iPhone 17 Pro Max，440×956 pt）完成；**未在真实 iPhone 上安装/运行**，未签名 IPA 不能直接装未越狱真机。
+- **不同屏宽 / 字体**：仅验证该模拟器宽度，未实测其它机型、横屏、最大动态字体；App 图标保持用户原始资产，未做任何修改。
+- **OCR 依赖**：识别依赖 Apple Vision 真实文本、boundingBox 与页面结构；截图风格/系统语言变化可能仍需新增专用解析器。
+
 ## 编译与运行
 
 1. 在 **macOS + Xcode 15.0+**（推荐 Xcode 16+ / iOS 26 SDK 以获得 Liquid Glass）打开 `EnergyLedger.xcodeproj`。

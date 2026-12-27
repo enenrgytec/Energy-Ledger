@@ -40,53 +40,65 @@ final class DocumentPickerImportUITests: XCTestCase {
         importButton.tap()
 
         // 4) 在系统文件选择器中真实点击旧版 JSON 文件（此前会“可见但不灰却选不中”）
-        let picker = app.otherElements["Browse View (Picker)"].firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 25), "系统文档选择器未弹出")
-        // 等远程文档选择器视图与缩略图加载稳定（iOS 26 偶发：文件已可见但首击被过渡动画吞掉）
-        usleep(1_500_000)
-        let fileName = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
-        XCTAssertTrue(fileName.waitForExistence(timeout: 20),
-                      "系统文档选择器未显示 legacy_real_export.json")
-        // 2.8 起 App Documents 同时存放 3 张真实截图（含两张 OCR 样本），图标网格变成 2×2；
-        // iOS 26 文档选择器在图标网格下点 Cell 会间歇性吞掉点击（真实失败日志：5 次点击全部无回调）。
-        // 用选择器自带搜索框把目标过滤成唯一结果（列表态，命中区稳定且与文件数量无关）。
-        let search = app.searchFields.firstMatch
-        if search.waitForExistence(timeout: 8) {
-            search.tap()
-            search.typeText("legacy")
-            usleep(600_000)
+        // iOS 26 的 UIDocumentPickerViewController 在图标网格下会间歇性吞掉 XCTest 点击：
+        // 真实失败诊断显示连续多次点击 Cell 缩略图与文件名都未回调 didPickDocumentsAt，
+        // 而源码与坐标完全相同的情况下其它运行一次即成功。
+        // 因此这里不是单纯增加点击次数，而是「取消关闭 → 重新打开选择器」重置系统选择器内部状态，
+        // 每轮在新选择器实例中轮换点击缩略图中心 / 整格中心，并在必要时点确认按钮。
+        func openPicker() {
+            let picker = app.otherElements["Browse View (Picker)"].firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 25), "系统文档选择器未弹出")
+            usleep(1_500_000)
         }
+
+        openPicker()
         attachScreenshot(app, name: "01-document-picker-with-legacy-json")
-        // iOS 26 文档选择器里点 StaticText 只高亮不选中：点它所在的 Cell。
-        // 每次重试都重新查询元素（点后 Cell 快照可能失效），并覆盖图标区、整行中心与确认按钮。
         var previewShown = false
-        for attempt in 0..<6 {
-            let fileCell = app.cells.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
-            if fileCell.exists && fileCell.isHittable {
-                switch attempt % 3 {
-                case 0:
-                    fileCell.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.30)).tap()
-                case 1:
-                    fileCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                default:
-                    fileCell.tap()
+        for round in 0..<3 {
+            if round > 0 {
+                let cancel = app.buttons["取消"].firstMatch
+                if cancel.exists && cancel.isHittable {
+                    cancel.tap()
+                    usleep(1_000_000)
                 }
-            } else if fileName.exists {
-                fileName.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                let reopen = app.buttons["导入旧版 JSON 备份"].firstMatch
+                XCTAssertTrue(scrollTo(reopen, in: app, maxSwipes: 10), "重开选择器时找不到导入按钮")
+                reopen.tap()
+                openPicker()
+                attachScreenshot(app, name: "01-reopen-document-picker-round-\(round)")
             }
-            usleep(700_000)
-            if !waitForPreviewOrAlert(app, timeout: 5) && !app.alerts.firstMatch.exists {
-                // 某些 iOS 26 状态需再点一次「打开 / 选择」才回调 didPickDocumentsAt
-                for label in ["打开", "Open", "选择", "Choose", "选取"] {
-                    let confirm = app.buttons[label].firstMatch
-                    if confirm.exists && confirm.isHittable {
-                        confirm.tap()
-                        usleep(500_000)
-                        break
+            for attempt in 0..<4 {
+                let fileName = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
+                XCTAssertTrue(fileName.waitForExistence(timeout: 10),
+                              "系统文档选择器未显示 legacy_real_export.json")
+                let fileCell = app.cells.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
+                if fileCell.exists && fileCell.isHittable {
+                    switch attempt % 3 {
+                    case 0:  // 缩略图中心：y=216+0.25*189.7≈263.4，正落在 icon 框 220..304
+                        fileCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+                    case 1:  // 整格中心
+                        fileCell.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    default:
+                        fileCell.tap()
+                    }
+                } else {
+                    fileName.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                }
+                usleep(700_000)
+                if !waitForPreviewOrAlert(app, timeout: 4) && !app.alerts.firstMatch.exists {
+                    // 某些 iOS 26 状态需再点一次「打开 / 选择」才回调 didPickDocumentsAt
+                    for label in ["打开", "Open", "选择", "Choose", "选取"] {
+                        let confirm = app.buttons[label].firstMatch
+                        if confirm.exists && confirm.isHittable {
+                            confirm.tap()
+                            usleep(500_000)
+                            break
+                        }
                     }
                 }
+                previewShown = waitForPreviewOrAlert(app, timeout: 3)
+                if previewShown || app.alerts.firstMatch.exists { break }
             }
-            previewShown = waitForPreviewOrAlert(app, timeout: 4)
             if previewShown || app.alerts.firstMatch.exists { break }
         }
         if !previewShown && app.alerts.firstMatch.exists {

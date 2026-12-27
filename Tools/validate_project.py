@@ -1224,6 +1224,7 @@ def run_checks(root):
     check("2.8 WeChat receipt parser forces income, receipt time and main amount excluding balance",
           all(token in wx_src for token in [
               '"你已收款", "已收款", "资金已存入零钱"',
+              'private static let amountPattern = "(?:[¥￥·•∙・]|RMB|CNY)?',
               "static func matchesPage(lines: [OCRLine]) -> Bool",
               "let headlineY = headline?.boundingBox.midY",
               "let balanceLabelY = lines.first",
@@ -1539,6 +1540,9 @@ def self_test():
          "2.8 Taobao Flash parser keeps branch name by coordinates and takes 实付 only"),
         ("2.8 WeChat receipt reverts to expense", lambda r: _replace(r, f"{APP}/Services/WeChatReceiptParser.swift",
             "direction: TransactionDirection = .income", "direction: TransactionDirection = .expense"),
+         "2.8 WeChat receipt parser forces income, receipt time and main amount excluding balance"),
+        ("2.8 WeChat receipt drops OCR ¥->· tolerance", lambda r: _replace(r, f"{APP}/Services/WeChatReceiptParser.swift",
+            'private static let amountPattern = "(?:[¥￥·•∙・]|RMB|CNY)?', 'private static let amountPattern = "(?:[¥￥]|RMB|CNY)?'),
          "2.8 WeChat receipt parser forces income, receipt time and main amount excluding balance"),
         ("2.8 WeChat receipt uses 转账时间", lambda r: _replace(r, f"{APP}/Services/WeChatReceiptParser.swift",
             'for label in ["收款时间", "转账时间"]', 'for label in ["转账时间"]'),

@@ -206,6 +206,20 @@ final class ScreenshotRecognitionV28Tests: XCTestCase {
         let comps = dateComponents(parsed.transactionDate!)
         XCTAssertEqual(comps.second, 27)
 
+        // 真实深色收款页 Vision OCR 会把 ¥ 误识别成「·」，仍须读到 14.70
+        let misreadSymbolLines = [
+            TestFixtures.line("你已收款，资金已存入零钱", y: 0.75, height: 0.025),
+            TestFixtures.line("·14.70", y: 0.68, height: 0.055),
+            TestFixtures.line("零钱余额", y: 0.60, height: 0.018),
+            TestFixtures.line("转账时间", y: 0.52, height: 0.018),
+            TestFixtures.line("2026年12月26日 18:15:21", y: 0.52, height: 0.018),
+            TestFixtures.line("收款时间", y: 0.47, height: 0.018),
+            TestFixtures.line("2026年12月26日 18:15:27", y: 0.47, height: 0.018)
+        ]
+        let misread = WeChatReceiptParser.parse(lines: misreadSymbolLines)
+        XCTAssertEqual(misread.amount, Decimal(string: "14.70"), "¥ 被 OCR 成「·」时仍须识别主金额")
+        XCTAssertEqual(dateComponents(misread.transactionDate!).second, 27, "标签与日期分列时仍须取收款时间")
+
         let expenseLines = [
             TestFixtures.line("你已付款", y: 0.80, height: 0.025),
             TestFixtures.line("付款金额 ¥18.50", y: 0.68, height: 0.040)

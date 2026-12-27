@@ -17,7 +17,9 @@ enum WeChatReceiptParser {
         "已向某人转账", "已支付", "付款金额", "已付款"
     ]
 
-    private static let amountPattern = "[¥￥]\\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)(?:\\.([0-9]{1,2}))?"
+    /// Vision 在深色微信收款页常把「¥」识别成「·」或「・」，因此允许货币符号被 OCR 误读，
+    /// 但严格要求两位小数 + 位于主体提示下方的大号金额，以排除状态栏时间、日期与零钱余额。
+    private static let amountPattern = "(?:[¥￥·•∙・]|RMB|CNY)?\\s*([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)\\.([0-9]{2})"
     private static let dateTimePattern = "(\\d{4})\\s*[-/年.]\\s*(\\d{1,2})\\s*[-/月.]\\s*(\\d{1,2})\\s*日?\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?"
 
     static func matchesPage(lines: [OCRLine]) -> Bool {
@@ -102,18 +104,11 @@ enum WeChatReceiptParser {
             guard let match = regex.firstMatch(in: line.text, options: [], range: NSRange(location: 0, length: ns.length)),
                   match.numberOfRanges >= 2 else { return nil }
             let intPart = ns.substring(with: match.range(at: 1)).replacingOccurrences(of: ",", with: "")
-            var numeric = intPart
-            var hasTwoFractions = false
-            if match.numberOfRanges > 2, match.range(at: 2).location != NSNotFound {
-                let frac = ns.substring(with: match.range(at: 2))
-                numeric += "." + frac
-                hasTwoFractions = frac.count == 2
-            }
-            guard let value = Decimal(string: numeric), value > 0, value < 99_999_999 else { return nil }
+            let frac = ns.substring(with: match.range(at: 2))
+            guard let value = Decimal(string: "\(intPart).\(frac)"), value > 0, value < 99_999_999 else { return nil }
             // 主体大号金额字体明显大于表单文字；以字体代理高度为主要排序依据
-            var score = 0.62 + Double(line.confidence) * 0.12
-                + min(0.18, Double(line.boundingBox.height) * 3.0)
-            if hasTwoFractions { score += 0.05 }
+            let score = 0.62 + Double(line.confidence) * 0.12
+                + min(0.18, Double(line.boundingBox.height) * 3.0) + 0.05
             return (value, min(1, score), line.boundingBox.height, line)
         }
         guard !candidates.isEmpty else { return AmountResult(value: nil, score: 0) }

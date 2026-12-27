@@ -140,26 +140,34 @@ enum WeChatReceiptParser {
         // 明确优先「收款时间」，不存在时才退回「转账时间」
         for label in ["收款时间", "转账时间"] {
             for line in lines where MerchantExtractionService.compact(line.text).contains(label) {
-                let ns = line.text as NSString
-                guard let match = regex.firstMatch(in: line.text, options: [], range: NSRange(location: 0, length: ns.length)),
-                      match.numberOfRanges >= 6,
-                      let y = Int(ns.substring(with: match.range(at: 1))),
-                      let mo = Int(ns.substring(with: match.range(at: 2))),
-                      let d = Int(ns.substring(with: match.range(at: 3))),
-                      let h = Int(ns.substring(with: match.range(at: 4))),
-                      let mi = Int(ns.substring(with: match.range(at: 5))) else { continue }
-                var comps = DateComponents()
-                comps.calendar = calendar
-                comps.timeZone = calendar.timeZone
-                comps.year = y
-                comps.month = mo
-                comps.day = d
-                comps.hour = h
-                comps.minute = mi
-                comps.second = match.range(at: 6).location != NSNotFound ? Int(ns.substring(with: match.range(at: 6))) : 0
-                if let date = calendar.date(from: comps) {
-                    let score = label == "收款时间" ? 0.98 : 0.86
-                    return (date, score)
+                // Vision 可能把「收款时间」与右侧日期拆成两个同排文本块，先查同行再按坐标取最近日期行
+                let rowLines = [line.text]
+                    + lines
+                        .filter { abs($0.boundingBox.midY - line.boundingBox.midY) <= 0.018 && $0.text != line.text }
+                        .sorted { abs($0.boundingBox.midY - line.boundingBox.midY) < abs($1.boundingBox.midY - line.boundingBox.midY) }
+                        .map(\.text)
+                for text in rowLines {
+                    let ns = text as NSString
+                    guard let match = regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)),
+                          match.numberOfRanges >= 6,
+                          let y = Int(ns.substring(with: match.range(at: 1))),
+                          let mo = Int(ns.substring(with: match.range(at: 2))),
+                          let d = Int(ns.substring(with: match.range(at: 3))),
+                          let h = Int(ns.substring(with: match.range(at: 4))),
+                          let mi = Int(ns.substring(with: match.range(at: 5))) else { continue }
+                    var comps = DateComponents()
+                    comps.calendar = calendar
+                    comps.timeZone = calendar.timeZone
+                    comps.year = y
+                    comps.month = mo
+                    comps.day = d
+                    comps.hour = h
+                    comps.minute = mi
+                    comps.second = match.range(at: 6).location != NSNotFound ? Int(ns.substring(with: match.range(at: 6))) : 0
+                    if let date = calendar.date(from: comps) {
+                        let score = label == "收款时间" ? 0.98 : 0.86
+                        return (date, score)
+                    }
                 }
             }
         }

@@ -126,10 +126,10 @@ enum WeChatReceiptParser {
             return true
         }
         let zone = positioned.isEmpty ? candidates : positioned
-        let best = zone.max { lhs, rhs in
+        guard let best = zone.max(by: { lhs, rhs in
             if abs(lhs.height - rhs.height) > 0.004 { return lhs.height < rhs.height }
             return lhs.score < rhs.score
-        }
+        }) else { return AmountResult(value: nil, score: 0) }
         return AmountResult(value: FinanceCalculationService.roundCurrency(best.value), score: best.score)
     }
 

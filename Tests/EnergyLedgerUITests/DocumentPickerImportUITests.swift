@@ -53,6 +53,7 @@ final class DocumentPickerImportUITests: XCTestCase {
 
         openPicker()
         attachScreenshot(app, name: "01-document-picker-with-legacy-json")
+        let fileName = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
         var previewShown = false
         for round in 0..<3 {
             if round > 0 {
@@ -68,7 +69,6 @@ final class DocumentPickerImportUITests: XCTestCase {
                 attachScreenshot(app, name: "01-reopen-document-picker-round-\(round)")
             }
             for attempt in 0..<4 {
-                let fileName = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch
                 XCTAssertTrue(fileName.waitForExistence(timeout: 10),
                               "系统文档选择器未显示 legacy_real_export.json")
                 let fileCell = app.cells.matching(NSPredicate(format: "label CONTAINS %@", "legacy_real_export")).firstMatch

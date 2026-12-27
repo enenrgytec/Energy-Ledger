@@ -11,31 +11,18 @@ enum ImageTransactionRecognitionService {
     }
 
     /// 复用已完成的 OCR 文本行（照片导入流程先做一次 OCR 用于自动识别图片类型，避免重复识别）。
+    /// 2.8：统一走 ScreenshotRecognitionService 页面分流，淘宝闪购与微信收款使用专用解析器输出 TransactionDraft。
     static func recognize(lines: [OCRLine], imageData: Data, now: Date = Date()) -> TransactionDraft {
-        let parsed = TransactionParser.parse(lines: lines, captureDate: now, calendar: .current)
-        let hash = ScreenshotProcessor.sha256Hex(of: imageData)
-        let amount: Decimal? = {
-            guard let value = parsed.amount, parsed.amountScore >= 0.45, value > 0 else { return nil }
-            return value
-        }()
-        let type: TransactionType = parsed.direction == .unknown ? .unknown : parsed.type
-        let merchant = parsed.merchant ?? parsed.platform ?? "未知商户"
-        return TransactionDraft(
-            amount: amount,
-            type: type,
-            merchant: merchant,
-            categoryHint: nil,
-            transactionDate: parsed.transactionDate ?? now,
-            paymentMethod: parsed.paymentMethod,
-            platform: parsed.platform,
-            remark: parsed.remark,
-            originalDescription: parsed.remark ?? parsed.product,
-            transactionIdentifier: parsed.transactionIdentifier,
-            imageHash: hash,
-            sourceKind: .photo,
-            recognitionConfidence: parsed.overallConfidence,
-            ocrSummary: String(parsed.recognizedText.prefix(600))
+        let result = ScreenshotRecognitionService.recognize(
+            lines: lines,
+            imageData: imageData,
+            captureDate: now,
+            calendar: .current
         )
+        var draft = result.draft
+        // 照片/相册入口沿用照片记账来源，专用解析得到的商户、金额、方向、分类提示与来源标签完整保留
+        draft.sourceKind = .photo
+        return draft
     }
 
     /// 识别并直接入账：只要识别到有效金额即保存（重复图片按「图片哈希 + 交易信息」跳过）。

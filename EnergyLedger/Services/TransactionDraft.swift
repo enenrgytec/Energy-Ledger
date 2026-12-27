@@ -19,6 +19,8 @@ struct TransactionDraft: Sendable {
     var ocrSummary: String?
     var includeInIncomeExpense: Bool = true
     var includeInBudget: Bool = true
+    /// 专用解析器的精准来源标签（如「淘宝闪购截图」「微信收款截图」）；nil 时沿用 sourceKind 默认来源。
+    var sourceLabel: String?
 }
 
 /// 统一入账服务：草稿 → 分类归一化 → 去重 → 写入同一 SwiftData 数据库 → 预算提醒。
@@ -139,7 +141,7 @@ enum TransactionIngestionService {
                 transactionDate: draft.transactionDate,
                 remark: draft.remark,
                 transactionIdentifier: draft.transactionIdentifier,
-                source: draft.sourceKind.transactionSource,
+                source: draft.sourceLabel ?? draft.sourceKind.transactionSource,
                 status: status,
                 isVerified: true,
                 hasAmount: true,

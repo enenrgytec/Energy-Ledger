@@ -391,6 +391,11 @@ enum StatisticsService {
         return fullWeekdayNames[index]
     }
 
+    /// 每日消费日历详情标题：「2026年12月25日 星期五」。
+    static func dayDetailTitle(for date: Date, calendar: Calendar = .current) -> String {
+        "\(yearMonthDay(date, calendar: calendar)) \(fullWeekdayName(date, calendar: calendar))"
+    }
+
     /// 某个自然日的有效支出（用于消费日历）。
     static func dailyExpense(transactions: [Transaction], day: Date, calendar: Calendar = .current) -> Decimal {
         FinanceCalculationService.expenseNet(in: FinanceCalculationService.dayRange(for: day, calendar: calendar), transactions: transactions)

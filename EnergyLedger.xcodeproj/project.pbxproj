@@ -46,14 +46,17 @@
 		E412729BF539B14F6B6EF77D /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A96AFED33EA340AF9F0F2F58; };
 		1058F062DD434B2D8BC192FB /* OCRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8CF2EDF6570E29F0491C070; };
 		D500E5CB9F257D9656708A81 /* ScreenshotProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 312BBC564C02F52CEE084467; };
+		74E3617535C3309B095DC05E /* ScreenshotRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1D47B3C536273E7A9FD58B; };
 		CB87DFACCE4CD5753F4D4FB1 /* SecurityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9753B25922D429D46D68A47; };
 		F792556CD03D5736AB736EF2 /* StatisticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F24E62F9A5548A0071A00C41; };
+		A1DA8E6307419369DE6D8E16 /* TaobaoFlashOrderParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F26D4C763C8548C92D56DFE6; };
 		80F9DEED1E38AB44D431EDC4 /* TransactionDirectionClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = F12E082806E1B607A7CCAA98; };
 		C6050EBF4555FC2BBDA30A76 /* TransactionDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5320950FABFEDADFA6B18A11; };
 		DA6D21C396C4709B2266B07E /* TransactionParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AF38E2BEB86B343AB374C22; };
 		7E08314347B0FB78786CDA14 /* TransactionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82CA33E4C93455B5C82D2D7B; };
 		3BD50341445667A0BE0DD677 /* VoiceRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 679BFF7683BE336C7206BAE0; };
 		6362D45233D11E585FB47821 /* VoiceTransactionParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED013D5456DEE5463E6B55A3; };
+		60F9135CEADA5E01759BE23B /* WeChatReceiptParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55B7F256751B67B110B4F846; };
 		642406C5B6FF9B8056825D22 /* XLSXWorkbookReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDEABDF3CB7946EF79774351; };
 		80253409C628338F911CC0F9 /* ZipArchiveReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C1B53D1CCF710B2A2A46F4; };
 		82D275E19DBE620DB1862E99 /* BackupRestoreViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7587D90231B2E467ED3587F6; };
@@ -101,11 +104,13 @@
 		25451CD78A35B1F6D8A29179 /* OCRIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E4EC43428F0443DE84DA446; };
 		311D5C04A023507E49855DC2 /* ParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A3EE2D83405B5398007E32; };
 		CEFF6BDAD2ECD4B9573AF7BE /* RefundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD4649A9BE76B83DD15B5C77; };
+		3E35B0CB5B921C07562C290F /* ScreenshotRecognitionV28Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C84A27BC92520585684AC9F; };
 		99B330E2DF697ADB87AC038D /* StatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E14FE3FB8BB676B8C194A7CA; };
 		43B2CC9B7E3011968C142138 /* StatisticsV271Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 294EA092981E0E3801D7AE81; };
 		5BEF6494C2EF6DD6A96397E0 /* TestFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB20EF24C1D26F5B11673CF0; };
 		C0CBA7AABBB59B05C254AC42 /* XLSXImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F384DEBCC5339C9FDAE4791B; };
 		C6B241838DF6E79F0E3E3DCA /* BookkeepingV27UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E3071635831908B9A28C2F0; };
+		B35F2054CB501CBE525E3476 /* DailyCalendarV28UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4B3E73D0606421BAE359BE3; };
 		946E70B18CEF7688BDCFA1B7 /* DocumentPickerImportUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62F47B2F60A81DCEFCC7CFA3; };
 		C69DFF4EB1DB3105CEAAD5FF /* StatisticsV271UITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69FCBF5CA8AA721AC88BB387; };
 		77260513C8AAA726CA9947C1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 009F603534BFAF57BB2E9765; };
@@ -172,14 +177,17 @@
 		A96AFED33EA340AF9F0F2F58 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NotificationService.swift"; sourceTree = "<group>"; };
 		B8CF2EDF6570E29F0491C070 /* OCRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OCRService.swift"; sourceTree = "<group>"; };
 		312BBC564C02F52CEE084467 /* ScreenshotProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreenshotProcessor.swift"; sourceTree = "<group>"; };
+		7E1D47B3C536273E7A9FD58B /* ScreenshotRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreenshotRecognitionService.swift"; sourceTree = "<group>"; };
 		D9753B25922D429D46D68A47 /* SecurityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SecurityService.swift"; sourceTree = "<group>"; };
 		F24E62F9A5548A0071A00C41 /* StatisticsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatisticsService.swift"; sourceTree = "<group>"; };
+		F26D4C763C8548C92D56DFE6 /* TaobaoFlashOrderParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TaobaoFlashOrderParser.swift"; sourceTree = "<group>"; };
 		F12E082806E1B607A7CCAA98 /* TransactionDirectionClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionDirectionClassifier.swift"; sourceTree = "<group>"; };
 		5320950FABFEDADFA6B18A11 /* TransactionDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionDraft.swift"; sourceTree = "<group>"; };
 		6AF38E2BEB86B343AB374C22 /* TransactionParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionParser.swift"; sourceTree = "<group>"; };
 		82CA33E4C93455B5C82D2D7B /* TransactionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TransactionService.swift"; sourceTree = "<group>"; };
 		679BFF7683BE336C7206BAE0 /* VoiceRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoiceRecognitionService.swift"; sourceTree = "<group>"; };
 		ED013D5456DEE5463E6B55A3 /* VoiceTransactionParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoiceTransactionParser.swift"; sourceTree = "<group>"; };
+		55B7F256751B67B110B4F846 /* WeChatReceiptParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WeChatReceiptParser.swift"; sourceTree = "<group>"; };
 		FDEABDF3CB7946EF79774351 /* XLSXWorkbookReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "XLSXWorkbookReader.swift"; sourceTree = "<group>"; };
 		05C1B53D1CCF710B2A2A46F4 /* ZipArchiveReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ZipArchiveReader.swift"; sourceTree = "<group>"; };
 		7587D90231B2E467ED3587F6 /* BackupRestoreViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupRestoreViewModel.swift"; sourceTree = "<group>"; };
@@ -227,11 +235,13 @@
 		3E4EC43428F0443DE84DA446 /* OCRIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OCRIntegrationTests.swift"; sourceTree = "<group>"; };
 		39A3EE2D83405B5398007E32 /* ParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ParserTests.swift"; sourceTree = "<group>"; };
 		BD4649A9BE76B83DD15B5C77 /* RefundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RefundTests.swift"; sourceTree = "<group>"; };
+		7C84A27BC92520585684AC9F /* ScreenshotRecognitionV28Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreenshotRecognitionV28Tests.swift"; sourceTree = "<group>"; };
 		E14FE3FB8BB676B8C194A7CA /* StatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatisticsTests.swift"; sourceTree = "<group>"; };
 		294EA092981E0E3801D7AE81 /* StatisticsV271Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatisticsV271Tests.swift"; sourceTree = "<group>"; };
 		AB20EF24C1D26F5B11673CF0 /* TestFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TestFixtures.swift"; sourceTree = "<group>"; };
 		F384DEBCC5339C9FDAE4791B /* XLSXImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "XLSXImportTests.swift"; sourceTree = "<group>"; };
 		1E3071635831908B9A28C2F0 /* BookkeepingV27UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BookkeepingV27UITests.swift"; sourceTree = "<group>"; };
+		E4B3E73D0606421BAE359BE3 /* DailyCalendarV28UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DailyCalendarV28UITests.swift"; sourceTree = "<group>"; };
 		62F47B2F60A81DCEFCC7CFA3 /* DocumentPickerImportUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DocumentPickerImportUITests.swift"; sourceTree = "<group>"; };
 		69FCBF5CA8AA721AC88BB387 /* StatisticsV271UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StatisticsV271UITests.swift"; sourceTree = "<group>"; };
 		009F603534BFAF57BB2E9765 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
@@ -372,14 +382,17 @@
 				A96AFED33EA340AF9F0F2F58 /* NotificationService.swift */,
 				B8CF2EDF6570E29F0491C070 /* OCRService.swift */,
 				312BBC564C02F52CEE084467 /* ScreenshotProcessor.swift */,
+				7E1D47B3C536273E7A9FD58B /* ScreenshotRecognitionService.swift */,
 				D9753B25922D429D46D68A47 /* SecurityService.swift */,
 				F24E62F9A5548A0071A00C41 /* StatisticsService.swift */,
+				F26D4C763C8548C92D56DFE6 /* TaobaoFlashOrderParser.swift */,
 				F12E082806E1B607A7CCAA98 /* TransactionDirectionClassifier.swift */,
 				5320950FABFEDADFA6B18A11 /* TransactionDraft.swift */,
 				6AF38E2BEB86B343AB374C22 /* TransactionParser.swift */,
 				82CA33E4C93455B5C82D2D7B /* TransactionService.swift */,
 				679BFF7683BE336C7206BAE0 /* VoiceRecognitionService.swift */,
 				ED013D5456DEE5463E6B55A3 /* VoiceTransactionParser.swift */,
+				55B7F256751B67B110B4F846 /* WeChatReceiptParser.swift */,
 			);
 			path = "Services";
 			sourceTree = "<group>";
@@ -545,6 +558,7 @@
 				3E4EC43428F0443DE84DA446 /* OCRIntegrationTests.swift */,
 				39A3EE2D83405B5398007E32 /* ParserTests.swift */,
 				BD4649A9BE76B83DD15B5C77 /* RefundTests.swift */,
+				7C84A27BC92520585684AC9F /* ScreenshotRecognitionV28Tests.swift */,
 				E14FE3FB8BB676B8C194A7CA /* StatisticsTests.swift */,
 				294EA092981E0E3801D7AE81 /* StatisticsV271Tests.swift */,
 				AB20EF24C1D26F5B11673CF0 /* TestFixtures.swift */,
@@ -557,6 +571,7 @@
 			isa = PBXGroup;
 			children = (
 				1E3071635831908B9A28C2F0 /* BookkeepingV27UITests.swift */,
+				E4B3E73D0606421BAE359BE3 /* DailyCalendarV28UITests.swift */,
 				62F47B2F60A81DCEFCC7CFA3 /* DocumentPickerImportUITests.swift */,
 				69FCBF5CA8AA721AC88BB387 /* StatisticsV271UITests.swift */,
 			);
@@ -696,14 +711,17 @@
 				E412729BF539B14F6B6EF77D /* NotificationService.swift in Sources */,
 				1058F062DD434B2D8BC192FB /* OCRService.swift in Sources */,
 				D500E5CB9F257D9656708A81 /* ScreenshotProcessor.swift in Sources */,
+				74E3617535C3309B095DC05E /* ScreenshotRecognitionService.swift in Sources */,
 				CB87DFACCE4CD5753F4D4FB1 /* SecurityService.swift in Sources */,
 				F792556CD03D5736AB736EF2 /* StatisticsService.swift in Sources */,
+				A1DA8E6307419369DE6D8E16 /* TaobaoFlashOrderParser.swift in Sources */,
 				80F9DEED1E38AB44D431EDC4 /* TransactionDirectionClassifier.swift in Sources */,
 				C6050EBF4555FC2BBDA30A76 /* TransactionDraft.swift in Sources */,
 				DA6D21C396C4709B2266B07E /* TransactionParser.swift in Sources */,
 				7E08314347B0FB78786CDA14 /* TransactionService.swift in Sources */,
 				3BD50341445667A0BE0DD677 /* VoiceRecognitionService.swift in Sources */,
 				6362D45233D11E585FB47821 /* VoiceTransactionParser.swift in Sources */,
+				60F9135CEADA5E01759BE23B /* WeChatReceiptParser.swift in Sources */,
 				642406C5B6FF9B8056825D22 /* XLSXWorkbookReader.swift in Sources */,
 				80253409C628338F911CC0F9 /* ZipArchiveReader.swift in Sources */,
 				82D275E19DBE620DB1862E99 /* BackupRestoreViewModel.swift in Sources */,
@@ -758,6 +776,7 @@
 				25451CD78A35B1F6D8A29179 /* OCRIntegrationTests.swift in Sources */,
 				311D5C04A023507E49855DC2 /* ParserTests.swift in Sources */,
 				CEFF6BDAD2ECD4B9573AF7BE /* RefundTests.swift in Sources */,
+				3E35B0CB5B921C07562C290F /* ScreenshotRecognitionV28Tests.swift in Sources */,
 				99B330E2DF697ADB87AC038D /* StatisticsTests.swift in Sources */,
 				43B2CC9B7E3011968C142138 /* StatisticsV271Tests.swift in Sources */,
 				5BEF6494C2EF6DD6A96397E0 /* TestFixtures.swift in Sources */,
@@ -770,6 +789,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C6B241838DF6E79F0E3E3DCA /* BookkeepingV27UITests.swift in Sources */,
+				B35F2054CB501CBE525E3476 /* DailyCalendarV28UITests.swift in Sources */,
 				946E70B18CEF7688BDCFA1B7 /* DocumentPickerImportUITests.swift in Sources */,
 				C69DFF4EB1DB3105CEAAD5FF /* StatisticsV271UITests.swift in Sources */,
 			);

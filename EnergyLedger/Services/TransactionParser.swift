@@ -65,7 +65,13 @@ enum TransactionParser {
         ("Steam", ["Steam"])
     ]
 
+    /// 2.8 统一入口：先判定截图页面类型，淘宝闪购与微信收款走专用解析器，其余沿用通用结构规则。
     static func parse(lines: [OCRLine], captureDate: Date = Date(), calendar: Calendar = Calendar.current) -> ParsedTransaction {
+        ScreenshotRecognitionService.parse(lines: lines, captureDate: captureDate, calendar: calendar)
+    }
+
+    /// 通用页面解析核心（微信付款 / 支付宝 / 美团外卖 / 普通消费凭证等）。
+    static func parseCore(lines: [OCRLine], captureDate: Date = Date(), calendar: Calendar = Calendar.current) -> ParsedTransaction {
         let recognizedText = lines.map(\.text).joined(separator: "\n")
         var blocking: [String] = []
         var warnings: [String] = []

@@ -45,7 +45,8 @@ struct StatisticsView: View {
                     title: vm.drilldownTitle,
                     transactions: vm.drilldownTransactions,
                     categories: vm.categories,
-                    summary: vm.drilldownSummary
+                    summary: vm.drilldownSummary,
+                    emptyTitle: vm.drilldownEmptyTitle
                 )
             }
         }
@@ -468,7 +469,7 @@ struct StatisticsView: View {
     private var calendarCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("每日消费日历").font(.headline).foregroundStyle(AppTheme.primaryText)
-            Text("所选月份每天的有效支出，颜色越深代表当日消费越高").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            Text("轻点任意日期查看当天消费明细 · 颜色越深代表当日消费越高").font(.caption2).foregroundStyle(AppTheme.secondaryText)
             let maxExpense = vm.calendarCells.map(\.expense).max() ?? 0
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
                 ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { w in
@@ -476,15 +477,25 @@ struct StatisticsView: View {
                 }
                 ForEach(vm.calendarCells) { cell in
                     if let date = cell.date {
-                        VStack(spacing: 1) {
-                            Text("\(cell.day)").font(.caption2.weight(.medium)).foregroundStyle(cell.expense > 0 ? .white : AppTheme.primaryText)
-                            if cell.expense > 0 {
-                                Text(shortMoney(cell.expense)).font(.system(size: 8, weight: .medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.5)
+                        // 2.8：每个日期使用独立 Button 点击区域（含零消费日），轻点即打开该自然日明细；
+                        // 颜色仅为背景提示，不叠加装饰层、不使用长按手势，不拦截点击。
+                        Button {
+                            vm.select(day: date)
+                            showDrilldown = true
+                        } label: {
+                            VStack(spacing: 1) {
+                                Text("\(cell.day)").font(.caption2.weight(.medium)).foregroundStyle(cell.expense > 0 ? .white : AppTheme.primaryText)
+                                if cell.expense > 0 {
+                                    Text(shortMoney(cell.expense)).font(.system(size: 8, weight: .medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.5)
+                                }
                             }
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background(calendarColor(cell.expense, maxValue: maxExpense), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity, minHeight: 34)
-                        .background(calendarColor(cell.expense, maxValue: maxExpense), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .accessibilityLabel("\(cell.day)日消费\(MoneyFormatter.string(cell.expense))")
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("calendar-day-\(cell.day)")
+                        .accessibilityLabel("\(StatisticsService.dayDetailTitle(for: date)) 支出\(MoneyFormatter.string(cell.expense))，轻点查看当天明细")
                         .id(date)
                     } else {
                         Color.clear.frame(minHeight: 34)
@@ -597,6 +608,8 @@ struct TransactionDrilldownSheet: View {
     let categories: [Category]
     /// 顶部汇总：与 transactions 使用完全相同的日期范围，由 FinanceCalculationService 统一计算
     var summary: FinanceRangeSummary? = nil
+    /// 空白日期的空状态标题（如「这一天还没有记账记录」）
+    var emptyTitle: String? = nil
 
     private var categoryLookup: [UUID: Category] {
         Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
@@ -620,6 +633,12 @@ struct TransactionDrilldownSheet: View {
                                 value: summary?.net ?? 0,
                                 color: (summary?.net ?? 0) >= 0 ? AppTheme.incomeGreen : AppTheme.expenseRed
                             )
+                            summaryMetric(
+                                title: "交易笔数",
+                                value: Decimal(transactions.count),
+                                color: AppTheme.primaryText,
+                                display: "\(transactions.count) 笔"
+                            )
                         }
                         Text("共 \(transactions.count) 笔账单 · 汇总按有效收支计算（转账与方向未知不计入，退款冲减支出）")
                             .font(.caption2)
@@ -629,8 +648,12 @@ struct TransactionDrilldownSheet: View {
                     .listRowBackground(Color.clear)
                 }
                 if transactions.isEmpty {
-                    EmptyStateView(icon: "doc.text.magnifyingglass", title: "该时间段没有账单", subtitle: "换一个周期或数据点试试")
-                        .listRowBackground(Color.clear)
+                    EmptyStateView(
+                        icon: "doc.text.magnifyingglass",
+                        title: emptyTitle ?? "该时间段没有账单",
+                        subtitle: emptyTitle == nil ? "换一个周期或数据点试试" : "这一天没有支出或收入记录"
+                    )
+                    .listRowBackground(Color.clear)
                 }
                 ForEach(transactions) { tx in
                     NavigationLink {
@@ -654,18 +677,19 @@ struct TransactionDrilldownSheet: View {
         }
     }
 
-    private func summaryMetric(title: String, value: Decimal, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+    private func summaryMetric(title: String, value: Decimal, color: Color, display: String? = nil) -> some View {
+        let text = display ?? MoneyFormatter.string(value)
+        return VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 .font(.caption2)
                 .foregroundStyle(AppTheme.secondaryText)
-            Text(MoneyFormatter.string(value))
+            Text(text)
                 .font(.system(.subheadline, design: .rounded).weight(.semibold))
                 .foregroundStyle(color)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .accessibilityLabel("\(title) \(MoneyFormatter.string(value))")
+                .accessibilityLabel("\(title) \(text)")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)

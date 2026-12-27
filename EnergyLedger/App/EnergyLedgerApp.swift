@@ -10,30 +10,58 @@ struct EnergyLedgerApp: App {
         container = PersistenceController.shared
         let context = ModelContext(container)
         CategoryRepository.ensureDefaults(in: context)
-        if ProcessInfo.processInfo.environment["ENERGYLEDGER_UITEST_SEED_CAMPUS"] == "1" {
-            Self.seedCampusCardForUITest(container: container)
+        let env = ProcessInfo.processInfo.environment
+        if env["ENERGYLEDGER_UITEST_SEED_CAMPUS"] == "1" || env["ENERGYLEDGER_UITEST_SEED_V28"] == "1" {
+            Self.seedUITest(
+                container: container,
+                reset: env["ENERGYLEDGER_UITEST_SEED_RESET"] == "1",
+                campus: env["ENERGYLEDGER_UITEST_SEED_CAMPUS"] == "1",
+                v28: env["ENERGYLEDGER_UITEST_SEED_V28"] == "1"
+            )
         }
     }
 
-    /// 仅 UI 自动化测试（模拟器）使用：把 Documents/campus_card_7.png（真实校园卡流水截图）走与相册导入
-    /// 完全相同的「Vision OCR → 校园卡逐笔解析 → 批量入账」链路写入数据库，用于在真实界面上验证
-    /// 账单页显示、首页柱顶金额与统计详情汇总。正常启动不会执行。
-    /// 环境变量 ENERGYLEDGER_UITEST_SEED_RESET=1 会先清空已有账单（保持分类），让统计界面只包含这 7 笔真实校园卡账单。
-    private static func seedCampusCardForUITest(container: ModelContainer) {
+    /// 仅 UI 自动化测试（模拟器）使用：从 Documents 读取真实截图并走与相册/快捷指令完全相同的
+    /// 「Apple Vision OCR → 专用解析器 → 统一入账」链路写入数据库，用于真实界面验证。正常启动不会执行。
+    /// - ENERGYLEDGER_UITEST_SEED_RESET=1：先清空已有账单（保持分类）。
+    /// - ENERGYLEDGER_UITEST_SEED_CAMPUS=1：校园卡流水真实截图 campus_card_7.png（7 笔支出）。
+    /// - ENERGYLEDGER_UITEST_SEED_V28=1：淘宝闪购真实截图 taobao_flash_order.png + 微信收款真实截图 wechat_receipt.png。
+    private static func seedUITest(
+        container: ModelContainer,
+        reset: Bool,
+        campus: Bool,
+        v28: Bool
+    ) {
         Task { @MainActor in
             let context = container.mainContext
-            if ProcessInfo.processInfo.environment["ENERGYLEDGER_UITEST_SEED_RESET"] == "1" {
+            if reset {
                 try? context.delete(model: Transaction.self)
                 try? context.save()
                 NotificationCenter.postLedgerDidChange()
             }
             guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-            let url = docs.appendingPathComponent("campus_card_7.png")
-            guard let data = try? Data(contentsOf: url),
-                  let lines = try? await OCRService.recognize(imageData: data),
-                  let result = try? CampusCardOCRService.recognize(lines: lines, now: Date(), calendar: .current) else { return }
-            let hash = ScreenshotProcessor.sha256Hex(of: data) ?? "uitest-campus-card"
-            _ = try? TransactionIngestionService.ingest(result.drafts(imageHash: hash), now: Date(), checkBudgetAlerts: false, context: context)
+
+            if campus {
+                let url = docs.appendingPathComponent("campus_card_7.png")
+                guard let data = try? Data(contentsOf: url),
+                      let lines = try? await OCRService.recognize(imageData: data),
+                      let result = try? CampusCardOCRService.recognize(lines: lines, now: Date(), calendar: .current) else { return }
+                let hash = ScreenshotProcessor.sha256Hex(of: data) ?? "uitest-campus-card"
+                _ = try? TransactionIngestionService.ingest(result.drafts(imageHash: hash), now: Date(), checkBudgetAlerts: false, context: context)
+            }
+
+            if v28 {
+                let now = Date()
+                for file in ["taobao_flash_order.png", "wechat_receipt.png"] {
+                    let url = docs.appendingPathComponent(file)
+                    guard let data = try? Data(contentsOf: url),
+                          let lines = try? await OCRService.recognize(imageData: data) else { continue }
+                    let result = ScreenshotRecognitionService.recognize(
+                        lines: lines, imageData: data, captureDate: now, calendar: .current
+                    )
+                    _ = try? TransactionIngestionService.ingest([result.draft], now: now, checkBudgetAlerts: false, context: context)
+                }
+            }
         }
     }
 

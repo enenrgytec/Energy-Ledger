@@ -35,5 +35,33 @@
     "expectedPaymentMethodContains": ["卡账户", "扫码支付"],
     "expectedDateComponents": "2026-12-25 11:57",
     "note": "真实学校食堂卡账户流水列表截图（已脱敏）：最上面一笔 −2.00 −学一食堂二层15 才是本次交易，名称里的 15 和右侧余额 180.66 都不能当金额"
+  },
+  {
+    "file": "taobao_flash_order.png",
+    "expectedStatus": "posted",
+    "expectedAmount": "15.30",
+    "expectedType": "expense",
+    "expectedDirection": "expense",
+    "expectedMerchantContains": "张正发茶餐厅（西青大学城店）",
+    "expectedMerchantExcludes": ["复制", "再买一单", "联系商家", "订单已送达", "订单信息", "价格明细", "多单挑战", "评价", "总优惠"],
+    "expectedAutoPostable": true,
+    "expectedCategory": "餐饮美食",
+    "expectedNilDate": true,
+    "note": "2.8 真实淘宝闪购订单详情截图：按坐标从店铺信息带提取完整门店名，只取「实付 ¥15.3」，排除总优惠 ¥46.2、再下单34.7元、15.3/100元与订单号旁「复制」"
+  },
+  {
+    "file": "wechat_receipt.png",
+    "expectedStatus": "posted",
+    "expectedAmount": "14.70",
+    "expectedType": "income",
+    "expectedDirection": "income",
+    "expectedMerchantContains": "微信收款",
+    "expectedMerchantExcludes": ["14.70", "零钱余额"],
+    "expectedAutoPostable": true,
+    "expectedCategory": "资金往来",
+    "expectedRemark": "微信收款",
+    "expectedPaymentMethodContains": ["微信零钱"],
+    "expectedDateComponents": "2026-12-26 18:15",
+    "note": "2.8 真实微信收款截图：「你已收款，资金已存入零钱」明确为收入，取主金额 ¥14.70 与收款时间 18:15:27，不因「转账时间」「零钱」误判支出，不把零钱余额当金额"
   }
 ]

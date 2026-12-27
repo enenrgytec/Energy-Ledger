@@ -27,6 +27,8 @@ final class StatisticsViewModel: ObservableObject {
     /// 详情页顶部汇总：与 drilldownTransactions 使用完全相同的日期范围，统一由 FinanceCalculationService 计算
     @Published var drilldownSummary: FinanceRangeSummary?
     @Published var drilldownRange: ClosedRange<Date>?
+    /// 空白日期详情的空状态标题；非日历入口为 nil（沿用默认文案）。
+    @Published var drilldownEmptyTitle: String?
 
     private var context: ModelContext?
     private var allTransactions: [Transaction] = []
@@ -138,6 +140,29 @@ final class StatisticsViewModel: ObservableObject {
             calendar: calendar
         )
         drilldownTitle = point.drilldownTitle
+        drilldownEmptyTitle = nil
+    }
+
+    /// 2.8：轻点每日消费日历任意日期 → 打开该自然日完整消费明细。
+    /// 使用[startOfDay, 次日startOfDay)本地时区自然日范围，空白日期同样可点并展示 ¥0.00 与空状态。
+    func select(day date: Date, calendar: Calendar = .current) {
+        let start = calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
+        let upper = max(start, end.addingTimeInterval(-0.001))
+        let range = start...upper
+        drilldownRange = range
+        let valid = allTransactions.filter {
+            $0.hasAmount && $0.status != .failed && $0.status != .pending
+                && $0.transactionDate >= start && $0.transactionDate < end
+        }
+        drilldownTransactions = valid.sorted { $0.transactionDate > $1.transactionDate }
+        drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary(
+            transactions: allTransactions,
+            in: range,
+            calendar: calendar
+        )
+        drilldownTitle = StatisticsService.dayDetailTitle(for: start, calendar: calendar)
+        drilldownEmptyTitle = "这一天还没有记账记录"
     }
 
     /// 单击分类饼图/分类行：显示当前周期内该分类账单（含关联退款）。
@@ -162,6 +187,7 @@ final class StatisticsViewModel: ObservableObject {
             calendar: .current
         )
         drilldownTitle = "\(share.name) · \(rangeTitle)"
+        drilldownEmptyTitle = nil
     }
 
     private func buildCalendarCells(anchor: Date, calendar: Calendar) -> [DailySpendCell] {

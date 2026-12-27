@@ -67,6 +67,14 @@ enum TransactionService {
         context: ModelContext
     ) throws -> ImportOutcome {
         let parsed = TransactionParser.parse(lines: lines, captureDate: now)
+        let pageKind = ScreenshotRecognitionService.detectPageKind(lines: lines)
+        let sourceLabel: String = {
+            switch pageKind {
+            case .taobaoFlashOrder: return "淘宝闪购截图"
+            case .weChatReceipt: return "微信收款截图"
+            default: return "OCR"
+            }
+        }()
         let categories = CategoryRepository.fetchAll(in: context)
         let preferences = (try? context.fetch(FetchDescriptor<CategoryPreference>())) ?? []
         let userRules = (try? context.fetch(FetchDescriptor<UserClassificationRule>())) ?? []
@@ -156,7 +164,7 @@ enum TransactionService {
             transactionDate: effectiveDate,
             remark: parsed.remark,
             transactionIdentifier: parsed.transactionIdentifier,
-            source: "OCR",
+            source: sourceLabel,
             status: finalStatus,
             isVerified: autoPosted,
             hasAmount: hasValidAmount,
@@ -166,7 +174,9 @@ enum TransactionService {
             verificationStatus: autoPosted ? .confirmed : .needsReview,
             ocrSummary: String(parsed.recognizedText.prefix(600)),
             reviewReason: reviewReason,
-            productName: parsed.product
+            productName: parsed.product,
+            includeInIncomeExpense: true,
+            includeInBudget: resolvedType == .income ? false : true
         )
         context.insert(tx)
         try context.save()

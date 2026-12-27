@@ -1173,6 +1173,127 @@ def run_checks(root):
               "2026年12月 第4周（12月21日 - 12月27日） · 收支详情", "2026年12月 · 收支详情",
               "共 1 笔账单", "共 2 笔账单", "共 5 笔账单", "共 7 笔账单"]),
           "StatisticsV271UITests (seeded 7 real campus-card bills -> hour/day/week/month taps)")
+
+    # ===== 2.8 淘宝闪购 / 微信收款 OCR 与每日消费日历点击 =====
+    tb_src = src("Services/TaobaoFlashOrderParser.swift")
+    wx_src = src("Services/WeChatReceiptParser.swift")
+    sr_src = src("Services/ScreenshotRecognitionService.swift")
+    draft_src = src("Services/TransactionDraft.swift")
+    dir_src = src("Services/TransactionDirectionClassifier.swift")
+    app_src = src("App/EnergyLedgerApp.swift")
+    v28_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "ScreenshotRecognitionV28Tests.swift")
+    v28_text = open(v28_tests, encoding="utf-8").read() if os.path.isfile(v28_tests) else ""
+    v28_ui_path = os.path.join(root, "Tests", "EnergyLedgerUITests", "DailyCalendarV28UITests.swift")
+    v28_ui_text = open(v28_ui_path, encoding="utf-8").read() if os.path.isfile(v28_ui_path) else ""
+    manifest_path = os.path.join(root, "Tests", "Fixtures", "manifest.json")
+    manifest_text = open(manifest_path, encoding="utf-8").read() if os.path.isfile(manifest_path) else ""
+    check("2.8 page-aware OCR dispatcher routes to specialized parsers and unified TransactionDraft",
+          all(token in sr_src for token in [
+              "enum ScreenshotPageKind: String, Sendable",
+              "case taobaoFlashOrder", "case weChatReceipt", "case campusCard",
+              "static func detectPageKind(lines: [OCRLine]) -> ScreenshotPageKind",
+              "TaobaoFlashOrderParser.matchesPage(lines: lines)",
+              "WeChatReceiptParser.matchesPage(lines: lines)",
+              "TaobaoFlashOrderParser.parse(",
+              "WeChatReceiptParser.parse(",
+              "TransactionParser.parseCore(",
+              "static func recognize(",
+              "TransactionIngestionService.ingest([result.draft]"])
+          and "ScreenshotRecognitionService.parse(" in src("Services/TransactionParser.swift")
+          and "ScreenshotRecognitionService.recognize(" in src("Services/ImageTransactionRecognitionService.swift")
+          and "var sourceLabel: String?" in draft_src
+          and "source: draft.sourceLabel ?? draft.sourceKind.transactionSource" in draft_src,
+          "page kind detection -> dedicated parsers -> unified TransactionDraft -> TransactionIngestionService")
+    check("2.8 Taobao Flash parser keeps branch name by coordinates and takes 实付 only",
+          all(token in tb_src for token in [
+              'static let platform = "淘宝闪购"',
+              "static func matchesPage(lines: [OCRLine]) -> Bool",
+              "let priceAnchor = lines.first",
+              "let promoAnchor = lines",
+              "private static func mergeHorizontalRows(",
+              'text = text.replacingOccurrences(of: "(", with: "（")',
+              '.replacingOccurrences(of: ")", with: "）")',
+              '"复制", "联系商家", "联系骑士", "申请售后", "再买一单"',
+              'compacted.contains("实付满")',
+              'compacted.contains("总优惠")',
+              'guard compacted.contains("实付") else { return nil }',
+              "FinanceCalculationService.roundCurrency(best.value)",
+              "let direction: TransactionDirection = .expense"])
+          and '"张正发茶餐厅（西青大学城店）"' in v28_text,
+          "coordinate merchant band + parenthesized branch + 实付 amount + forbidden button/status blacklist")
+    check("2.8 WeChat receipt parser forces income, receipt time and main amount excluding balance",
+          all(token in wx_src for token in [
+              '"你已收款", "已收款", "资金已存入零钱"',
+              "static func matchesPage(lines: [OCRLine]) -> Bool",
+              "let headlineY = headline?.boundingBox.midY",
+              "let balanceLabelY = lines.first",
+              'compacted.contains("余额")',
+              "let positioned = candidates.filter",
+              'for label in ["收款时间", "转账时间"]',
+              "direction: TransactionDirection = .income",
+              'merchant: "微信收款"',
+              'platform: "微信"',
+              'paymentMethod: "微信零钱"']),
+          "explicit income semantics > 转账时间/零钱, receipt completion time, exclude 零钱余额")
+    check("2.8 unified direction priority and source labels wired into both OCR ingestion paths",
+          all(token in dir_src for token in [
+              "明确收入语义优先于",
+              "static func incomeEvidenceText("])
+          and 'case .taobaoFlashOrder: return "淘宝闪购截图"' in src("Services/TransactionService.swift")
+          and 'case .weChatReceipt: return "微信收款截图"' in src("Services/TransactionService.swift")
+          and               'includeInBudget: resolvedType == .income ? false : true' in src("Services/TransactionService.swift")
+          and '"你已收款", "已收款", "资金已存入零钱", "你收到了", "已收到款项"' in dir_src
+          and 'sourceLabel = "淘宝闪购截图"' in sr_src
+          and 'sourceLabel = "微信收款截图"' in sr_src
+          and 'categoryHint = "资金往来"' in sr_src
+          and 'includeInBudget: type == .income ? false : true' in sr_src,
+          "income never counted as budget expense; exact source labels in both TransactionService and TransactionIngestionService")
+    check("2.8 daily calendar cells are tappable Buttons for every day including zero-spend days",
+          all(token in stats_view_src for token in [
+              "轻点任意日期查看当天消费明细",
+              "Button {",
+              "vm.select(day: date)",
+              "showDrilldown = true",
+              ".buttonStyle(.plain)",
+              ".contentShape(Rectangle())",
+              '.accessibilityIdentifier("calendar-day-\\(cell.day)")',
+              "轻点查看当天明细"])
+          and ".onLongPressGesture" not in stats_view_src
+          and "allowsHitTesting(false)" in stats_view_src,
+          "Button + contentShape per date; no long-press; decorative layers never intercept taps")
+    check("2.8 calendar day detail uses local natural day and unified FinanceCalculationService",
+          all(token in stats_vm_src for token in [
+              "func select(day date: Date, calendar: Calendar = .current)",
+              "let start = calendar.startOfDay(for: date)",
+              "let end = calendar.date(byAdding: .day, value: 1, to: start)",
+              "$0.transactionDate >= start && $0.transactionDate < end",
+              "FinanceCalculationService.calculateStatisticsRangeSummary(",
+              "StatisticsService.dayDetailTitle(for: start, calendar: calendar)",
+              'drilldownEmptyTitle = "这一天还没有记账记录"'])
+          and 'static func dayDetailTitle(for date: Date' in stats_src
+          and 'title: "交易笔数"' in stats_view_src
+          and "emptyTitle ?? \"该时间段没有账单\"" in stats_view_src
+          and "onReceive(NotificationCenter.default.publisher(for: .ledgerTransactionsDidChange))" in stats_view_src,
+          "local [startOfDay, nextDay) range, 4 summary metrics, empty-day state, live refresh on ledger change")
+    check("2.8 real screenshot fixtures and unit/UI test suites cover the two screenshots and calendar taps",
+          all(token in manifest_text for token in [
+              '"file": "taobao_flash_order.png"', '"expectedAmount": "15.30"',
+              '"expectedMerchantContains": "张正发茶餐厅（西青大学城店）"',
+              '"file": "wechat_receipt.png"', '"expectedAmount": "14.70"',
+              '"expectedDirection": "income"', '"expectedDateComponents": "2026-12-26 18:15"'])
+          and os.path.isfile(os.path.join(root, "Tests", "Fixtures", "taobao_flash_order.png"))
+          and os.path.isfile(os.path.join(root, "Tests", "Fixtures", "wechat_receipt.png"))
+          and all(f"func {name}" in v28_text for name in [
+              "testTaobaoFlashRealScreenshotRecognizesStoreAndActualPayment",
+              "testWeChatReceiptRealScreenshotRecognizesIncomeAndReceiptTime",
+              "testBothRealScreenshotsFeedUnifiedFinanceAndDailyCalendar",
+              "testExplicitIncomeSemanticsBeatTransferAndBalanceKeywords",
+              "testCalendarDaySelectionUsesLocalNaturalDayAndEmptyDay"])
+          and "ENERGYLEDGER_UITEST_SEED_V28" in app_src
+          and "ENERGYLEDGER_UITEST_SEED_V28" in v28_ui_text
+          and "calendar-day-26" in v28_ui_text
+          and "这一天还没有记账记录" in v28_ui_text,
+          "real Vision OCR on both user screenshots + simulator calendar tap UI test")
     return checks
 
 
@@ -1326,8 +1447,7 @@ def self_test():
             "let start = point.startDate", "let start = FinanceCalculationService.weekRange(for: anchorDate).lowerBound"),
          "2.7.1 tap uses the tapped bucket's own [startDate,endDate) and drilldown summary matches the listed bills"),
         ("2.7.1 metric tab switch removed", lambda r: _replace(r, f"{APP}/Views/Statistics/StatisticsView.swift",
-            'Picker("柱状图指标", selection: $trendMetric)',
-              'ForEach(TrendMetric.allCases, id: \\.self) { Text($0.rawValue).tag($0) }', "EmptyView()"),
+            'Picker("柱状图指标", selection: $trendMetric)', "EmptyView()"),
          "2.7.1 expense/income tab switch draws one bar series with exact ¥ amount on top (no grouped bars)"),
         ("2.7.1 grouped bars brought back", lambda r: _replace(r, f"{APP}/Views/Statistics/StatisticsView.swift",
             ".foregroundStyle(barColor)", '.foregroundStyle(barColor)\n                .position(by: .value("类型", "支出"))'),
@@ -1406,6 +1526,34 @@ def self_test():
          "2.2 real screenshot fixtures wired into OCR manifest"),
         ("2.2 test suite removed", lambda r: os.remove(os.path.join(r, "Tests", "EnergyLedgerTests", "BookkeepingV22Tests.swift")),
          "2.2 new test suite covers merchant/auto-post/periods/tap/daily-summary"),
+        # ===== 2.8 反面探针 =====
+        ("2.8 dispatcher reverts to generic parser", lambda r: _replace(r, f"{APP}/Services/TransactionParser.swift",
+            "ScreenshotRecognitionService.parse(lines: lines, captureDate: captureDate, calendar: calendar)",
+            "TransactionParser.parseCore(lines: lines, captureDate: captureDate, calendar: calendar)"),
+         "2.8 page-aware OCR dispatcher routes to specialized parsers and unified TransactionDraft"),
+        ("2.8 Taobao amount reverts to 总优惠", lambda r: _replace(r, f"{APP}/Services/TaobaoFlashOrderParser.swift",
+            'guard compacted.contains("实付") else { return nil }', 'guard compacted.contains("总优惠") else { return nil }'),
+         "2.8 Taobao Flash parser keeps branch name by coordinates and takes 实付 only"),
+        ("2.8 Taobao merchant loses branch parentheses", lambda r: _replace(r, f"{APP}/Services/TaobaoFlashOrderParser.swift",
+            'text = text.replacingOccurrences(of: "(", with: "（")', 'text = text.replacingOccurrences(of: "(", with: "（X")'),
+         "2.8 Taobao Flash parser keeps branch name by coordinates and takes 实付 only"),
+        ("2.8 WeChat receipt reverts to expense", lambda r: _replace(r, f"{APP}/Services/WeChatReceiptParser.swift",
+            "direction: TransactionDirection = .income", "direction: TransactionDirection = .expense"),
+         "2.8 WeChat receipt parser forces income, receipt time and main amount excluding balance"),
+        ("2.8 WeChat receipt uses 转账时间", lambda r: _replace(r, f"{APP}/Services/WeChatReceiptParser.swift",
+            'for label in ["收款时间", "转账时间"]', 'for label in ["转账时间"]'),
+         "2.8 WeChat receipt parser forces income, receipt time and main amount excluding balance"),
+        ("2.8 income semantics removed from unified classifier", lambda r: _replace(r, f"{APP}/Services/TransactionDirectionClassifier.swift",
+            '"你已收款", "已收款", "资金已存入零钱", "你收到了", "已收到款项",', '"收款成功",'),
+         "2.8 unified direction priority and source labels wired into both OCR ingestion paths"),
+        ("2.8 calendar cells no longer tappable", lambda r: _replace(r, f"{APP}/Views/Statistics/StatisticsView.swift",
+            "vm.select(day: date)", "_ = date"),
+         "2.8 daily calendar cells are tappable Buttons for every day including zero-spend days"),
+        ("2.8 calendar day uses rolling 24h", lambda r: _replace(r, f"{APP}/ViewModels/StatisticsViewModel.swift",
+            "let start = calendar.startOfDay(for: date)", "let start = date.addingTimeInterval(-86400)"),
+         "2.8 calendar day detail uses local natural day and unified FinanceCalculationService"),
+        ("2.8 real screenshot fixture removed", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "wechat_receipt.png")),
+         "2.8 real screenshot fixtures and unit/UI test suites cover the two screenshots and calendar taps"),
     ]
     failed_probes = []
     for label, mutate, expected_check in probes:

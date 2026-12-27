@@ -64,7 +64,10 @@ struct DirectionClassification: Sendable {
 /// 核心原则：没有明确收入证据绝不判为收入；无法判断时返回 unknown，由上层保存为「待核实」。
 enum TransactionDirectionClassifier {
     private static let refundKeywords = ["退款成功", "已退款", "退款到账", "原路退回", "全额退款", "部分退款", "退款金额", "交易撤销", "Refund Successful", "Refunded"]
-    private static let strongIncomeKeywords = ["收款成功", "收入到账", "工资入账", "收到转账", "红包收入", "收款到账", "已收到转账", "入账成功", "到账成功", "工资到账", "薪资到账", "奖金到账", "报销到账"]
+    /// 明确收入语义优先于「转账时间」「零钱」等普通关键词。
+    private static let strongIncomeKeywords = ["你已收款", "已收款", "资金已存入零钱", "你收到了", "已收到款项",
+                                               "收款成功", "收入到账", "工资入账", "收到转账", "红包收入", "收款到账",
+                                               "已收到转账", "入账成功", "到账成功", "工资到账", "薪资到账", "奖金到账", "报销到账"]
     private static let mediumIncomeKeywords = ["工资", "薪资", "奖金", "稿费", "兼职收入", "生活费", "奖学金", "利息收入", "分红"]
     private static let strongExpenseKeywords = ["付款成功", "支付成功", "已支付", "实付金额", "扣款成功", "消费成功", "购买成功", "付款金额", "支付金额", "已付款", "订单已支付", "交易成功", "缴费成功", "充值成功"]
     private static let expenseLabelKeywords = ["实付", "应付", "合计", "订单金额", "商品金额", "消费金额", "付款给", "支付给", "转账给", "扫码支付", "卡账户"]

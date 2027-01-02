@@ -43,8 +43,8 @@ final class RedPacketTransferV29UITests: XCTestCase {
         ).firstMatch.exists, "大额转账账单应显示「转账收入」与收款时间 09:24", app: app)
 
         // 有效金额必须直接入账：无金额待补充、无待核实角标
-        requireV29(app.staticTexts["金额待补充"].count == 0, "明确金额不得显示金额待补充", app: app)
-        requireV29(app.staticTexts["待核实"].count == 0, "金额有效交易不得进入待核实", app: app)
+        requireV29(app.staticTexts.matching(NSPredicate(format: "label == %@", "金额待补充")).count == 0, "明确金额不得显示金额待补充", app: app)
+        requireV29(app.staticTexts.matching(NSPredicate(format: "label == %@", "待核实")).count == 0, "金额有效交易不得进入待核实", app: app)
 
         attachV29(app, name: "v29-01-redpacket-and-transfer-income-ledger")
     }

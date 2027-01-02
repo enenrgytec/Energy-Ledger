@@ -418,6 +418,12 @@ iPhone 本地优先智能记账应用。核心链路：**双击 iPhone 背板 �
 | 测试 D（反向归属） | 用户发出的红包（`你发出的红包`）记支出、收到红包记收入、用户支付转账（`转账给 李四` / `支付成功`）记支出、收到转账记收入 |
 | 模拟器 UI 测试 | `RedPacketTransferV29UITests`：`ENERGYLEDGER_UITEST_SEED_V29=1` 从 `Documents/v29_fixtures/` 读取两张真实截图走 Vision OCR 入库，账单列表断言 `计1王振`（红包收入 · 收入）与 `微信收款`（转账收入 · 09:24 · 收入），页面无 `金额待补充` / `待核实` |
 
+### 五、2.9 云端实测验证（run `53284391853`，提交 `3eabd32bc6`）
+
+- **单元测试 179/179 通过（0 失败）**，耗时 108.369s，`TEST SUCCEEDED`；其中 `ScreenshotRecognitionV29Tests` **5/5 通过**（含测试 A 红包真实图、测试 B ¥520 真实图、测试 C 边界金额、测试 D 方向矩阵、统一财务与预算口径）。
+- **UI 测试 `TEST SUCCEEDED`**：2.9 新增 `RedPacketTransferV29UITests` 真实 Vision OCR 自动入库并在账单页实拍通过（`+¥0.86 红包收入 计1王振`、`+¥520.00 转账收入 · 09:24 微信收款`、收入汇总 `¥520.86`、支出 `¥0.00`、无「金额待补充」）；`DocumentPickerImportUITests` 与校园卡照片导入回归通过；3 个固定 2026 年 12 月窗口的旧 UI 用例在非 12 月按设计 `XCTSkip`。
+- 本地静态验收 `102/102 PASS`、反面探针 `97/97 proven falsifiable`；App 图标未修改。
+
 ## 编译与运行
 
 1. 在 **macOS + Xcode 15.0+**（推荐 Xcode 16+ / iOS 26 SDK 以获得 Liquid Glass）打开 `EnergyLedger.xcodeproj`。

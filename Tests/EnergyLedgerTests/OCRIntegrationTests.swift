@@ -35,6 +35,8 @@ final class OCRIntegrationTests: XCTestCase {
         /// "yyyy-MM-dd HH:mm"（按运行环境本地日历断言）
         let expectedDateComponents: String?
         let expectedNilDate: Bool?
+        let expectedSource: String?
+        let expectedIncludeInBudget: Bool?
         let note: String?
     }
 
@@ -154,6 +156,12 @@ final class OCRIntegrationTests: XCTestCase {
                     let categories = CategoryRepository.fetchAll(in: context)
                     XCTAssertEqual(categories.first { $0.id == tx.categoryID }?.name, expectedCategory,
                                    "\(fixture.file) 入库分类不符；实际 \(categories.first { $0.id == tx.categoryID }?.name ?? "nil")；\(dump)")
+                }
+                if let expectedSource = fixture.expectedSource {
+                    XCTAssertEqual(tx.source, expectedSource, "\(fixture.file) 入库来源不符；\(dump)")
+                }
+                if let expectedIncludeInBudget = fixture.expectedIncludeInBudget {
+                    XCTAssertEqual(tx.includeInBudget, expectedIncludeInBudget, "\(fixture.file) includeInBudget 不符；\(dump)")
                 }
                 let stored = TransactionRepository.fetchAll(in: context)
                 XCTAssertEqual(stored.count, 1, "\(fixture.file) 数据库应恰好保存 1 笔账单")

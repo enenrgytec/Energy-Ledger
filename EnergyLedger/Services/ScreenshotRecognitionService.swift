@@ -1,9 +1,12 @@
 import Foundation
 import SwiftData
 
-/// 2.8 截图页面类型：先识别页面，再交给对应专用解析器，禁止所有图片共用一套通用关键词规则。
+/// 截图页面类型：先识别页面，再交给对应专用解析器，禁止所有图片共用一套通用关键词规则。
 enum ScreenshotPageKind: String, Sendable {
     case taobaoFlashOrder = "淘宝闪购订单页"
+    case weChatRedPacketDetail = "微信红包详情页"
+    case weChatRedPacket = "微信红包页"
+    case weChatTransferReceipt = "微信转账收款页"
     case weChatReceipt = "微信收款结果页"
     case weChatPayment = "微信付款页"
     case alipayPayment = "支付宝付款页"
@@ -20,9 +23,13 @@ struct ScreenshotRecognitionResult: Sendable {
 
 /// ScreenshotRecognitionService
 /// ├── TaobaoFlashOrderParser（淘宝闪购订单详情）
-/// ├── WeChatReceiptParser（微信收款结果）
+/// ├── WeChatScreenshotParser（微信专用分流总入口）
+/// │   ├── WeChatRedPacketDetailParser（红包详情页）
+/// │   ├── WeChatRedPacketParser（红包领取成功页）
+/// │   ├── WeChatTransferReceiptParser（微信转账收款页，支持大额）
+/// │   ├── WeChatReceiptParser（普通微信收款结果）
+/// │   └── WeChatPaymentParser（普通微信付款页）
 /// ├── CampusCardOCRService（校园卡批量流水）
-/// ├── WeChatPaymentParser / AlipayPaymentParser（由 TransactionParser.parseCore 按平台结构处理）
 /// └── GenericTransactionParser（TransactionParser.parseCore 通用结构规则）
 ///
 /// 所有解析器统一输出 TransactionDraft，由 TransactionIngestionService 写入同一 SwiftData 数据库；
@@ -30,7 +37,7 @@ struct ScreenshotRecognitionResult: Sendable {
 enum ScreenshotRecognitionService {
     static func detectPageKind(lines: [OCRLine]) -> ScreenshotPageKind {
         if TaobaoFlashOrderParser.matchesPage(lines: lines) { return .taobaoFlashOrder }
-        if WeChatReceiptParser.matchesPage(lines: lines) { return .weChatReceipt }
+        if let weChatKind = WeChatScreenshotParser.detectKind(lines: lines) { return weChatKind }
         if CampusCardOCRService.looksLikeCampusCard(lines: lines) { return .campusCard }
         let text = lines.map(\.text).joined(separator: " ")
         if text.contains("支付宝") || text.contains("蚂蚁集团") { return .alipayPayment }
@@ -45,11 +52,23 @@ enum ScreenshotRecognitionService {
         captureDate: Date = Date(),
         calendar: Calendar = Calendar.current
     ) -> ParsedTransaction {
-        switch detectPageKind(lines: lines) {
+        parseForKind(detectPageKind(lines: lines), lines: lines, captureDate: captureDate, calendar: calendar)
+    }
+
+    private static func parseForKind(
+        _ kind: ScreenshotPageKind,
+        lines: [OCRLine],
+        captureDate: Date,
+        calendar: Calendar
+    ) -> ParsedTransaction {
+        if let weChatParsed = WeChatScreenshotParser.parse(
+            for: kind, lines: lines, captureDate: captureDate, calendar: calendar
+        ) {
+            return weChatParsed
+        }
+        switch kind {
         case .taobaoFlashOrder:
             return TaobaoFlashOrderParser.parse(lines: lines, captureDate: captureDate, calendar: calendar)
-        case .weChatReceipt:
-            return WeChatReceiptParser.parse(lines: lines, captureDate: captureDate, calendar: calendar)
         default:
             return TransactionParser.parseCore(lines: lines, captureDate: captureDate, calendar: calendar)
         }
@@ -63,16 +82,13 @@ enum ScreenshotRecognitionService {
         calendar: Calendar = Calendar.current
     ) -> ScreenshotRecognitionResult {
         let kind = detectPageKind(lines: lines)
-        let parsed: ParsedTransaction
-        switch kind {
-        case .taobaoFlashOrder:
-            parsed = TaobaoFlashOrderParser.parse(lines: lines, captureDate: captureDate, calendar: calendar)
-        case .weChatReceipt:
-            parsed = WeChatReceiptParser.parse(lines: lines, captureDate: captureDate, calendar: calendar)
-        default:
-            parsed = TransactionParser.parseCore(lines: lines, captureDate: captureDate, calendar: calendar)
-        }
-        let draft = draft(from: parsed, pageKind: kind, imageHash: imageData.flatMap { ScreenshotProcessor.sha256Hex(of: $0) })
+        let parsed = parseForKind(kind, lines: lines, captureDate: captureDate, calendar: calendar)
+        let draft = draft(
+            from: parsed,
+            pageKind: kind,
+            imageHash: imageData.flatMap { ScreenshotProcessor.sha256Hex(of: $0) },
+            captureDate: captureDate
+        )
         return ScreenshotRecognitionResult(pageKind: kind, parsed: parsed, draft: draft)
     }
 
@@ -93,7 +109,8 @@ enum ScreenshotRecognitionService {
     static func draft(
         from parsed: ParsedTransaction,
         pageKind: ScreenshotPageKind,
-        imageHash: String? = nil
+        imageHash: String? = nil,
+        captureDate: Date = Date()
     ) -> TransactionDraft {
         let amount: Decimal? = {
             guard let value = parsed.amount, parsed.amountScore >= 0.45, value > 0 else { return nil }
@@ -108,14 +125,26 @@ enum ScreenshotRecognitionService {
             merchant = parsed.merchant ?? "未知商户"
             categoryHint = "餐饮美食"
             sourceLabel = "淘宝闪购截图"
+        case .weChatRedPacketDetail:
+            merchant = parsed.merchant ?? "未知发送者"
+            categoryHint = parsed.categoryHint ?? (type == .income ? "红包收入" : "资金往来")
+            sourceLabel = "微信红包截图"
+        case .weChatRedPacket:
+            merchant = parsed.merchant ?? "未知发送者"
+            categoryHint = parsed.categoryHint ?? (type == .income ? "红包收入" : "资金往来")
+            sourceLabel = "微信红包截图"
+        case .weChatTransferReceipt:
+            merchant = parsed.merchant ?? "微信收款"
+            categoryHint = "转账收入"
+            sourceLabel = "微信收款截图"
         case .weChatReceipt:
-            // 对方未知时不编造姓名，仅显示「微信收款」；分类为资金往来（收入）
+            // 普通微信收款页：对方未知时不编造姓名；分类为资金往来（收入）
             merchant = parsed.merchant ?? "微信收款"
             categoryHint = "资金往来"
             sourceLabel = "微信收款截图"
         default:
             merchant = parsed.merchant ?? parsed.platform ?? "未知商户"
-            categoryHint = nil
+            categoryHint = parsed.categoryHint
             sourceLabel = nil
         }
         return TransactionDraft(
@@ -123,7 +152,7 @@ enum ScreenshotRecognitionService {
             type: type,
             merchant: merchant,
             categoryHint: categoryHint,
-            transactionDate: parsed.transactionDate ?? Date(),
+            transactionDate: parsed.transactionDate ?? captureDate,
             paymentMethod: parsed.paymentMethod,
             platform: parsed.platform,
             remark: parsed.remark,

@@ -1193,9 +1193,9 @@ def run_checks(root):
               "case taobaoFlashOrder", "case weChatReceipt", "case campusCard",
               "static func detectPageKind(lines: [OCRLine]) -> ScreenshotPageKind",
               "TaobaoFlashOrderParser.matchesPage(lines: lines)",
-              "WeChatReceiptParser.matchesPage(lines: lines)",
+              "WeChatScreenshotParser.detectKind(lines: lines)",
               "TaobaoFlashOrderParser.parse(",
-              "WeChatReceiptParser.parse(",
+              "WeChatScreenshotParser.parse(",
               "TransactionParser.parseCore(",
               "static func recognize(",
               "TransactionIngestionService.ingest([result.draft]"])
@@ -1295,6 +1295,123 @@ def run_checks(root):
           and "calendar-day-26" in v28_ui_text
           and "这一天还没有记账记录" in v28_ui_text,
           "real Vision OCR on both user screenshots + simulator calendar tap UI test")
+
+    # ===== 2.9 微信红包与大额转账 OCR 专项适配 =====
+    wdisp_src = src("Services/WeChatScreenshotParser.swift")
+    wam_src = src("Services/WeChatAmountExtractor.swift")
+    wrp_src = src("Services/WeChatRedPacketParser.swift")
+    wrpd_src = src("Services/WeChatRedPacketDetailParser.swift")
+    wtr_src = src("Services/WeChatTransferReceiptParser.swift")
+    wp_src = src("Services/WeChatPaymentParser.swift")
+    cat_repo_src = src("Data/CategoryRepository.swift")
+    v29_unit_path = os.path.join(root, "Tests", "EnergyLedgerTests", "ScreenshotRecognitionV29Tests.swift")
+    v29_unit_text = open(v29_unit_path, encoding="utf-8").read() if os.path.isfile(v29_unit_path) else ""
+    v29_ui_path = os.path.join(root, "Tests", "EnergyLedgerUITests", "RedPacketTransferV29UITests.swift")
+    v29_ui_text = open(v29_ui_path, encoding="utf-8").read() if os.path.isfile(v29_ui_path) else ""
+
+    order_keys = [
+        "WeChatRedPacketDetailParser.matchesPage(lines: lines)",
+        "WeChatRedPacketParser.matchesPage(lines: lines)",
+        "WeChatTransferReceiptParser.matchesPage(lines: lines)",
+        "WeChatReceiptParser.matchesPage(lines: lines)",
+        "WeChatPaymentParser.matchesPage(lines: lines)",
+    ]
+    order_positions = [wdisp_src.find(k) for k in order_keys]
+    order_ok = all(p >= 0 for p in order_positions) and order_positions == sorted(order_positions)
+    check("2.9 WeChat unified dispatcher routes five specialized parsers in required priority order",
+          order_ok
+          and all(token in wdisp_src for token in [
+              "WeChatRedPacketDetailParser.parse(", "WeChatRedPacketParser.parse(",
+              "WeChatTransferReceiptParser.parse(", "WeChatReceiptParser.parse(", "WeChatPaymentParser.parse("
+          ])
+          and all(token in sr_src for token in [
+              "case weChatRedPacketDetail", "case weChatRedPacket", "case weChatTransferReceipt",
+              "case weChatReceipt", "case weChatPayment",
+              "WeChatScreenshotParser.detectKind(lines: lines)", "WeChatScreenshotParser.parse("
+          ])
+          and "TransactionParser.parseCore(" in wp_src,
+          "1 red packet detail -> 2 red packet claim -> 3 transfer receipt -> 4 receipt -> 5 payment -> generic; red packets never hit payment parser")
+
+    check("2.9 red packet parsers extract sender before 发出的红包 and lock hero amount above claim list",
+          all(token in wrp_src for token in [
+              "static func capturePrefixBeforeRedPacket",
+              'selfPrefixes: Set<String> = ["你", "我", "您", "本人"]',
+              "if selfPrefixes.contains(prefix)",
+              "claimListAnchorY",
+              "centerOnly: true",
+              'merchant = header.sender ?? "未知发送者"',
+              'categoryHint = "红包收入"',
+              'categoryHint = "资金往来"',
+          ])
+          and all(token in wrpd_src for token in [
+              "static func matchesPage(lines: [OCRLine]) -> Bool",
+              "WeChatRedPacketSupport.analyzeHeader",
+              "let direction: TransactionDirection = header.isSelfSent ? .expense : .income",
+          ])
+          and "box.midX >= 0.20, box.midX <= 0.80, box.minX < 0.65" in wam_src,
+          "sender from title prefix (self -> expense, other -> income, fallback 未知发送者); top centered hero amount above claim list")
+
+    check("2.9 WeChat amount extractor supports large thousands split tokens and currency OCR misreads",
+          all(token in wam_src for token in [
+              'static let candidatePattern = "(?<![A-Za-z0-9.,])(?:[¥￥*＊·•∙・]|RMB|CNY)?',
+              "[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+",
+              "(?:元|圆|=|＝|円)",
+              "private static func horizontalRows",
+              "private static func joinedRowText",
+              "private static func stripDateAndTime",
+              '"余额", "时间", "日期", "账单"',
+              "guard height >= 0.030 else { continue }",
+          ]),
+          "supports 0.01..100000.00, 1,520.00, bare 520, ¥->* / · misreads, 元->= misread, split symbol/digit blocks")
+
+    check("2.9 WeChat transfer receipt parser forces income, 转账收入 and 收款时间 priority excluding 零钱余额",
+          all(token in wtr_src for token in [
+              "static func matchesPage(lines: [OCRLine]) -> Bool",
+              "direction: TransactionDirection = .income",
+              'categoryHint: "转账收入"',
+              'for label in ["收款时间", "转账时间"]',
+              'paymentMethod: "微信零钱"',
+              'platform: "微信"',
+              'MerchantExtractionService.compact($0.text).contains("零钱余额")',
+              "WeChatAmountExtractor.extractHeroAmount(",
+          ]),
+          "explicit income > 转账时间/零钱; hero band between headline and 零钱余额; receipt completion time first")
+
+    check("2.9 unified persistence honors categoryHint and source labels with income excluded from budget",
+          'case .weChatRedPacketDetail: return "微信红包截图"' in src("Services/TransactionService.swift")
+          and 'case .weChatTransferReceipt: return "微信收款截图"' in src("Services/TransactionService.swift")
+          and "parsed.categoryHint.flatMap" in src("Services/TransactionService.swift")
+          and "includeInBudget: resolvedType == .income ? false : true" in src("Services/TransactionService.swift")
+          and 'includeInBudget: type == .income ? false : true' in sr_src
+          and 'sourceLabel = "微信红包截图"' in sr_src
+          and 'categoryHint = "转账收入"' in sr_src
+          and '("转账收入", ' in cat_repo_src and '("红包收入", ' in cat_repo_src
+          and '"收到红包", "领取红包", "红包已到账"' in dir_src
+          and '"你发出的红包", "已发送红包"' in dir_src
+          and "var categoryHint: String? = nil" in src("Services/TransactionParser.swift"),
+          "both OCR persistence paths produce identical 红包收入/转账收入 category, source label, includeInBudget=false")
+
+    check("2.9 real screenshot fixtures manifest and unit UI tests cover A B C D",
+          os.path.isfile(os.path.join(root, "Tests", "Fixtures", "wechat_red_packet.png"))
+          and os.path.isfile(os.path.join(root, "Tests", "Fixtures", "wechat_transfer_520.png"))
+          and all(token in manifest_text for token in [
+              '"wechat_red_packet.png"', '"0.86"', '"计1王振"', '"红包收入"',
+              '"wechat_transfer_520.png"', '"520.00"', '"转账收入"', '"2027-01-02 09:24"'
+          ])
+          and all(token in v29_unit_text for token in [
+              "testRealRedPacketScreenshotRecognizesIncomeSenderAndOwnAmount",
+              "testRealTransfer520ScreenshotRecognizesLargeIncomeAndReceiptTime",
+              "testBoundaryAmountsAndSplitCurrencyBlocks",
+              "testRedPacketAndTransferDirectionMatrix",
+              "testNewIncomesFeedUnifiedFinanceCalendarAndExcludeBudget",
+              "OCRService.recognize(imageData: data)",
+          ])
+          and all(token in v29_ui_text for token in [
+              "ENERGYLEDGER_UITEST_SEED_V29", "计1王振", "520.00", "金额待补充"
+          ])
+          and "ENERGYLEDGER_UITEST_SEED_V29" in app_src
+          and "wechat_red_packet.png" in open(os.path.join(root, ".github", "workflows", "ui-verify.yml"), encoding="utf-8").read(),
+          "real Vision OCR fixtures + boundary/reverse unit tests + simulator UI auto-save assertions")
     return checks
 
 
@@ -1558,6 +1675,30 @@ def self_test():
          "2.8 calendar day detail uses local natural day and unified FinanceCalculationService"),
         ("2.8 real screenshot fixture removed", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "wechat_receipt.png")),
          "2.8 real screenshot fixtures and unit/UI test suites cover the two screenshots and calendar taps"),
+        ("2.9 dispatcher skips red packet detail priority", lambda r: _replace(r, f"{APP}/Services/WeChatScreenshotParser.swift",
+            "if WeChatRedPacketDetailParser.matchesPage(lines: lines) { return .weChatRedPacketDetail }", ""),
+         "2.9 WeChat unified dispatcher routes five specialized parsers in required priority order"),
+        ("2.9 self-sent red packet no longer treated as expense", lambda r: _replace(r, f"{APP}/Services/WeChatRedPacketParser.swift",
+            "if selfPrefixes.contains(prefix) {", "if false {"),
+         "2.9 red packet parsers extract sender before 发出的红包 and lock hero amount above claim list"),
+        ("2.9 red packet hero band loses center filter", lambda r: _replace(r, f"{APP}/Services/WeChatAmountExtractor.swift",
+            "guard box.midX >= 0.20, box.midX <= 0.80, box.minX < 0.65 else { continue }", "guard box.midX >= -1 else { continue }"),
+         "2.9 red packet parsers extract sender before 发出的红包 and lock hero amount above claim list"),
+        ("2.9 amount extractor drops asterisk currency misread", lambda r: _replace(r, f"{APP}/Services/WeChatAmountExtractor.swift",
+            'static let candidatePattern = "(?<![A-Za-z0-9.,])(?:[¥￥*＊·•∙・]|RMB|CNY)?',
+            'static let candidatePattern = "(?<![A-Za-z0-9.,])(?:[¥￥]|RMB|CNY)?'),
+         "2.9 WeChat amount extractor supports large thousands split tokens and currency OCR misreads"),
+        ("2.9 transfer receipt parser reverts to expense", lambda r: _replace(r, f"{APP}/Services/WeChatTransferReceiptParser.swift",
+            "direction: TransactionDirection = .income", "direction: TransactionDirection = .expense"),
+         "2.9 WeChat transfer receipt parser forces income, 转账收入 and 收款时间 priority excluding 零钱余额"),
+        ("2.9 transfer receipt prioritizes 转账时间 over 收款时间", lambda r: _replace(r, f"{APP}/Services/WeChatTransferReceiptParser.swift",
+            'for label in ["收款时间", "转账时间"]', 'for label in ["转账时间", "收款时间"]'),
+         "2.9 WeChat transfer receipt parser forces income, 转账收入 and 收款时间 priority excluding 零钱余额"),
+        ("2.9 TransactionService drops categoryHint override", lambda r: _replace(r, f"{APP}/Services/TransactionService.swift",
+            "let hintedCategory: Category? = parsed.categoryHint.flatMap", "let hintedCategory: Category? = Optional<String>.none.flatMap"),
+         "2.9 unified persistence honors categoryHint and source labels with income excluded from budget"),
+        ("2.9 red packet real fixture removed", lambda r: os.remove(os.path.join(r, "Tests", "Fixtures", "wechat_red_packet.png")),
+         "2.9 real screenshot fixtures manifest and unit UI tests cover A B C D"),
     ]
     failed_probes = []
     for label, mutate, expected_check in probes:

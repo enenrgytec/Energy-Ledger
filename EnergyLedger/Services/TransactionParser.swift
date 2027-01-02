@@ -27,6 +27,8 @@ struct ParsedTransaction: Sendable {
     let warningReasons: [String]
     let autoPostable: Bool
     let recognizedText: String
+    /// 专用解析器给出的精准分类提示（如「红包收入」「转账收入」）；nil 时由统一分类器按关键词归一化。
+    var categoryHint: String? = nil
 }
 
 /// 基于页面结构、方向证据、金额正则与位置综合解析；方向与分类完全解耦。

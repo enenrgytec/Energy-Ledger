@@ -11,12 +11,14 @@ struct EnergyLedgerApp: App {
         let context = ModelContext(container)
         CategoryRepository.ensureDefaults(in: context)
         let env = ProcessInfo.processInfo.environment
-        if env["ENERGYLEDGER_UITEST_SEED_CAMPUS"] == "1" || env["ENERGYLEDGER_UITEST_SEED_V28"] == "1" {
+        if env["ENERGYLEDGER_UITEST_SEED_CAMPUS"] == "1" || env["ENERGYLEDGER_UITEST_SEED_V28"] == "1"
+            || env["ENERGYLEDGER_UITEST_SEED_V29"] == "1" {
             Self.seedUITest(
                 container: container,
                 reset: env["ENERGYLEDGER_UITEST_SEED_RESET"] == "1",
                 campus: env["ENERGYLEDGER_UITEST_SEED_CAMPUS"] == "1",
-                v28: env["ENERGYLEDGER_UITEST_SEED_V28"] == "1"
+                v28: env["ENERGYLEDGER_UITEST_SEED_V28"] == "1",
+                v29: env["ENERGYLEDGER_UITEST_SEED_V29"] == "1"
             )
         }
     }
@@ -26,11 +28,13 @@ struct EnergyLedgerApp: App {
     /// - ENERGYLEDGER_UITEST_SEED_RESET=1：先清空已有账单（保持分类）。
     /// - ENERGYLEDGER_UITEST_SEED_CAMPUS=1：校园卡流水真实截图 campus_card_7.png（7 笔支出）。
     /// - ENERGYLEDGER_UITEST_SEED_V28=1：淘宝闪购真实截图 taobao_flash_order.png + 微信收款真实截图 wechat_receipt.png。
+    /// - ENERGYLEDGER_UITEST_SEED_V29=1：Documents/v29_fixtures 下微信红包详情与 ¥520 转账收款两张真实截图。
     private static func seedUITest(
         container: ModelContainer,
         reset: Bool,
         campus: Bool,
-        v28: Bool
+        v28: Bool,
+        v29: Bool
     ) {
         Task { @MainActor in
             let context = container.mainContext
@@ -60,6 +64,19 @@ struct EnergyLedgerApp: App {
                         lines: lines, imageData: data, captureDate: now, calendar: .current
                     )
                     _ = try? TransactionIngestionService.ingest([result.draft], now: now, checkBudgetAlerts: false, context: context)
+                }
+            }
+
+            if v29 {
+                let folder = docs.appendingPathComponent("v29_fixtures", isDirectory: true)
+                for file in ["wechat_red_packet.png", "wechat_transfer_520.png"] {
+                    let url = folder.appendingPathComponent(file)
+                    guard let data = try? Data(contentsOf: url),
+                          let lines = try? await OCRService.recognize(imageData: data) else { continue }
+                    let result = ScreenshotRecognitionService.recognize(
+                        lines: lines, imageData: data, captureDate: Date(), calendar: .current
+                    )
+                    _ = try? TransactionIngestionService.ingest([result.draft], now: Date(), checkBudgetAlerts: false, context: context)
                 }
             }
         }

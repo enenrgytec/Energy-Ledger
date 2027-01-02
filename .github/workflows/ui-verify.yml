@@ -196,6 +196,10 @@ jobs:
           # 2.8：用户提供的淘宝闪购与微信收款真实截图，供 DailyCalendarV28UITests 走真实 OCR → 专用解析器 → 入账
           cp Tests/Fixtures/taobao_flash_order.png "$APP_DATA/Documents/taobao_flash_order.png"
           cp Tests/Fixtures/wechat_receipt.png "$APP_DATA/Documents/wechat_receipt.png"
+          # 2.9：微信红包详情与 ¥520 转账收款真实截图放子目录，避免增加系统文档选择器根目录文件数
+          mkdir -p "$APP_DATA/Documents/v29_fixtures"
+          cp Tests/Fixtures/wechat_red_packet.png "$APP_DATA/Documents/v29_fixtures/wechat_red_packet.png"
+          cp Tests/Fixtures/wechat_transfer_520.png "$APP_DATA/Documents/v29_fixtures/wechat_transfer_520.png"
           ls -la "$APP_DATA/Documents"
           rm -rf "$RUNNER_TEMP/UI.xcresult"
           xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \

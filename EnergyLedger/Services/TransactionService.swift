@@ -71,6 +71,9 @@ enum TransactionService {
         let sourceLabel: String = {
             switch pageKind {
             case .taobaoFlashOrder: return "淘宝闪购截图"
+            case .weChatRedPacketDetail: return "微信红包截图"
+            case .weChatRedPacket: return "微信红包截图"
+            case .weChatTransferReceipt: return "微信收款截图"
             case .weChatReceipt: return "微信收款截图"
             default: return "OCR"
             }
@@ -98,18 +101,30 @@ enum TransactionService {
         let rawType: TransactionType = parsed.direction == .unknown ? .expense : parsed.type
         let resolvedType: TransactionType = rawType == .unknown && effectiveAmount != nil ? .expense : rawType
         let resolvedMerchant = parsed.merchant ?? "未知商户"
-        let classification = CategoryClassifier.classify(
-            merchant: resolvedMerchant,
-            remark: parsed.remark,
-            type: resolvedType,
-            platform: parsed.platform,
-            productText: parsed.product,
-            extraText: parsed.recognizedText,
-            categories: categories,
-            preferences: preferences,
-            userRules: userRules,
-            merchantRules: merchantRules
-        )
+        let expectedCategoryType: CategoryType = resolvedType == .income || resolvedType == .refund ? .income : .expense
+        let hintedCategory: Category? = parsed.categoryHint.flatMap { hint in
+            categories.first { $0.name == hint && $0.type == expectedCategoryType }
+        }
+        let classification: ClassificationResult
+        if let target = hintedCategory, let hint = parsed.categoryHint {
+            // 专用解析器已明确分类语义（红包收入 / 转账收入等）时，与 TransactionIngestionService 保持同一分类
+            classification = ClassificationResult(
+                categoryID: target.id, categoryName: target.name, matchedKeyword: hint, score: 0.95, source: "语义分类"
+            )
+        } else {
+            classification = CategoryClassifier.classify(
+                merchant: resolvedMerchant,
+                remark: parsed.remark,
+                type: resolvedType,
+                platform: parsed.platform,
+                productText: parsed.product,
+                extraText: parsed.recognizedText,
+                categories: categories,
+                preferences: preferences,
+                userRules: userRules,
+                merchantRules: merchantRules
+            )
+        }
 
         if effectiveAmount == nil && isPendingPayment {
             return .ignored("待付款页面且未识别到有效金额，未生成账单")

@@ -84,7 +84,7 @@ final class ScreenshotRecognitionV28Tests: XCTestCase {
         XCTAssertFalse(lines.isEmpty, "微信收款真实截图 Vision OCR 无输出")
         let dump = lines.map(\.text).joined(separator: " | ")
 
-        XCTAssertEqual(ScreenshotRecognitionService.detectPageKind(lines: lines), .weChatReceipt, "页面类型应为微信收款；\(dump)")
+        XCTAssertEqual(ScreenshotRecognitionService.detectPageKind(lines: lines), .weChatTransferReceipt, "2.9 起含转账/收款时间的微信收款页归入转账收款解析器；\(dump)")
         let parsed = TransactionParser.parse(lines: lines)
         XCTAssertEqual(parsed.amount, Decimal(string: "14.70"), "主金额应为 ¥14.70，不得取零钱余额；\(dump)")
         XCTAssertEqual(parsed.direction, .income, "「你已收款，资金已存入零钱」必须判为收入；\(dump)")
@@ -108,7 +108,7 @@ final class ScreenshotRecognitionV28Tests: XCTestCase {
 
         let result = ScreenshotRecognitionService.recognize(lines: lines, imageData: data)
         XCTAssertEqual(result.draft.sourceLabel, "微信收款截图")
-        XCTAssertEqual(result.draft.categoryHint, "资金往来")
+        XCTAssertEqual(result.draft.categoryHint, "转账收入", "2.9 起转账收款统一输出「转账收入」（2.8 允许 资金往来/转账收入）")
         XCTAssertEqual(result.draft.type, .income)
         XCTAssertEqual(result.draft.includeInBudget, false)
 
@@ -129,7 +129,7 @@ final class ScreenshotRecognitionV28Tests: XCTestCase {
         XCTAssertEqual(tx.includeInBudget, false)
         let categories = CategoryRepository.fetchAll(in: context)
         let categoryName = categories.first { $0.id == tx.categoryID }?.name
-        XCTAssertTrue(categoryName == "资金往来" || categoryName == "其他收入", "收入不得落入支出分类，实际 \(categoryName ?? "nil")")
+        XCTAssertTrue(categoryName == "转账收入" || categoryName == "资金往来", "收入不得落入支出分类，实际 \(categoryName ?? "nil")")
         let summary = FinanceCalculationService.calculateStatisticsRangeSummary(
             transactions: [tx], in: Date.distantPast...Date.distantFuture, calendar: .current
         )

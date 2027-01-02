@@ -58,10 +58,44 @@
     "expectedMerchantContains": "微信收款",
     "expectedMerchantExcludes": ["14.70", "零钱余额"],
     "expectedAutoPostable": true,
-    "expectedCategory": "资金往来",
+    "expectedCategory": "转账收入",
     "expectedRemark": "微信收款",
     "expectedPaymentMethodContains": ["微信零钱"],
     "expectedDateComponents": "2026-12-26 18:15",
-    "note": "2.8 真实微信收款截图：「你已收款，资金已存入零钱」明确为收入，取主金额 ¥14.70 与收款时间 18:15:27，不因「转账时间」「零钱」误判支出，不把零钱余额当金额"
+    "expectedSource": "微信收款截图",
+    "expectedIncludeInBudget": false,
+    "note": "2.8 真实微信收款截图：2.9 起按 §四 归入转账收款页（WeChatTransferReceiptParser），输出转账收入（2.8 允许 资金往来/转账收入）"
+  },
+  {
+    "file": "wechat_red_packet.png",
+    "expectedStatus": "posted",
+    "expectedAmount": "0.86",
+    "expectedType": "income",
+    "expectedDirection": "income",
+    "expectedMerchantContains": "计1王振",
+    "expectedMerchantExcludes": ["新年快乐", "超能力", "计1周玮健", "发出的红包", "0.86", "复制"],
+    "expectedAutoPostable": true,
+    "expectedCategory": "红包收入",
+    "expectedPaymentMethodContains": ["微信零钱"],
+    "expectedNilDate": true,
+    "expectedSource": "微信红包截图",
+    "expectedIncludeInBudget": false,
+    "note": "2.9 真实红包详情截图（IMG_0048）：对方「计1王振发出的红包」为收入 0.86，顶部金额 OCR 为「0.86 =」，列表金额与昵称/祝福语均不得误取"
+  },
+  {
+    "file": "wechat_transfer_520.png",
+    "expectedStatus": "posted",
+    "expectedAmount": "520.00",
+    "expectedType": "income",
+    "expectedDirection": "income",
+    "expectedMerchantContains": "微信收款",
+    "expectedMerchantExcludes": ["520", "零钱余额"],
+    "expectedAutoPostable": true,
+    "expectedCategory": "转账收入",
+    "expectedPaymentMethodContains": ["微信零钱"],
+    "expectedDateComponents": "2027-01-02 09:24",
+    "expectedSource": "微信收款截图",
+    "expectedIncludeInBudget": false,
+    "note": "2.9 真实微信转账收款截图（IMG_0049）：¥520.00 被 Vision 识别为 *520.00，仍须识别收入 520.00、收款时间 09:24:10 且直接入账不出现金额待补充"
   }
 ]

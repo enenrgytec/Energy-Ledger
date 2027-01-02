@@ -66,10 +66,11 @@ enum TransactionDirectionClassifier {
     private static let refundKeywords = ["退款成功", "已退款", "退款到账", "原路退回", "全额退款", "部分退款", "退款金额", "交易撤销", "Refund Successful", "Refunded"]
     /// 明确收入语义优先于「转账时间」「零钱」等普通关键词。
     private static let strongIncomeKeywords = ["你已收款", "已收款", "资金已存入零钱", "你收到了", "已收到款项",
-                                               "收款成功", "收入到账", "工资入账", "收到转账", "红包收入", "收款到账",
+                                               "收到红包", "领取红包", "红包已到账", "你领取了红包", "你已领取", "红包收入", "收款到账",
                                                "已收到转账", "入账成功", "到账成功", "工资到账", "薪资到账", "奖金到账", "报销到账"]
     private static let mediumIncomeKeywords = ["工资", "薪资", "奖金", "稿费", "兼职收入", "生活费", "奖学金", "利息收入", "分红"]
-    private static let strongExpenseKeywords = ["付款成功", "支付成功", "已支付", "实付金额", "扣款成功", "消费成功", "购买成功", "付款金额", "支付金额", "已付款", "订单已支付", "交易成功", "缴费成功", "充值成功"]
+    private static let strongExpenseKeywords = ["付款成功", "支付成功", "已支付", "实付金额", "扣款成功", "消费成功", "购买成功", "付款金额", "支付金额", "已付款", "订单已支付", "交易成功", "缴费成功", "充值成功",
+                                                "你发出的红包", "已发送红包"]
     private static let expenseLabelKeywords = ["实付", "应付", "合计", "订单金额", "商品金额", "消费金额", "付款给", "支付给", "转账给", "扫码支付", "卡账户"]
     private static let transferKeywords = ["转账成功", "账户间转账", "内部转账", "提现成功", "转出成功", "转入成功", "零钱提现", "转到银行卡"]
     private static let pendingKeywords = ["待支付", "待付款", "等待付款", "未支付", "支付超时", "确认付款"]
@@ -123,6 +124,11 @@ enum TransactionDirectionClassifier {
         if page == .refund || status == .refunded || containsAny(text, refundKeywords) {
             let score = max(keywordConfidence(refundKeywords, in: lines), 0.9)
             return DirectionClassification(direction: .refund, score: min(1, score), evidence: ["退款关键词"], isAmbiguous: false, pageType: .refund)
+        }
+
+        // 主体语义优先：「你发出的红包 / 已发送红包」是明确支出，压过页面底部「XX领取了你的红包」等提示
+        if text.contains("你发出的红包") || text.contains("已发送红包") {
+            return DirectionClassification(direction: .expense, score: 0.97, evidence: ["当前用户发出的红包"], isAmbiguous: false, pageType: page)
         }
 
         let incomeStrong = keywordsFound(strongIncomeKeywords, in: incomeText)

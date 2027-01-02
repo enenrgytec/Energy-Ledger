@@ -90,6 +90,7 @@ enum CategoryRepository {
         ("兼职收入", "briefcase.fill", "#AF52DE", .income, ["兼职", "稿费", "外快", "劳务", "报酬", "副业"]),
         ("退款收入", "arrow.uturn.backward.circle.fill", "#64D2FF", .income, ["退款", "退货", "退回", "返还", "退款成功"]),
         ("资金往来", "arrow.left.arrow.right.circle.fill", "#5E5CE6", .expense, ["转账", "人情往来", "借出", "还款", "转出"]),
+        ("转账收入", "arrow.down.left.circle.fill", "#5E5CE6", .income, ["转账收入", "收到转账", "转账收款", "转账"]),
         ("资金往来", "arrow.left.arrow.right.circle.fill", "#5E5CE6", .income, ["转账", "人情往来", "收到转账", "还款", "转入"]),
         ("经营收入", "chart.line.uptrend.xyaxis.circle.fill", "#30D158", .income, ["经营", "个体经营", "营业收入", "余额结算"]),
         ("其他收入", "plus.circle.fill", "#8E8E93", .income, [])

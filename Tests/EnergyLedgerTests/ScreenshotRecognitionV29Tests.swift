@@ -148,7 +148,8 @@ final class ScreenshotRecognitionV29Tests: XCTestCase {
         XCTAssertEqual(tx1.includeInBudget, false)
         XCTAssertNil(tx1.reviewReason)
         XCTAssertEqual(categoryName(tx1, in: ctx1), "转账收入")
-        let t1Comps = TestFixtures.fixedCalendar.dateComponents([.hour, .minute, .second], from: tx1.transactionDate)
+        // TransactionService.process 使用本地默认日历解析与展示交易墙钟时间（如 09:24:10）
+        let t1Comps = Calendar.current.dateComponents([.hour, .minute, .second], from: tx1.transactionDate)
         XCTAssertEqual([t1Comps.hour, t1Comps.minute, t1Comps.second], [9, 24, 10])
 
         // 链路 2：照片/相册统一入口入库后，统一财务计算计入收入、不计预算支出

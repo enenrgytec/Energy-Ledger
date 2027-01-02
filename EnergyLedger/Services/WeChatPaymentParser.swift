@@ -9,6 +9,7 @@ enum WeChatPaymentParser {
         guard text.contains("微信") else { return false }
         // 明确收款或红包语义不归付款页（即使优先级被直接调用也自我约束）
         if text.contains("你已收款") || text.contains("已存入零钱") || text.contains("发出的红包") { return false }
+        if text.contains("收款成功") || text.contains("收到转账") || text.contains("已收款") { return false }
         let paymentSignals = ["支付成功", "付款成功", "微信支付", "扣款成功", "付款金额", "收款方", "付款给", "交易单号"]
         return paymentSignals.contains { text.contains($0) }
     }

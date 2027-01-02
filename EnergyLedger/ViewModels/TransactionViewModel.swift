@@ -266,10 +266,11 @@ final class TransactionViewModel: ObservableObject {
             guardCount += 1
             guard let oldest = loaded.last else { break }
             let cursor = calendar.startOfDay(for: oldest.transactionDate)
-            let older = TransactionRepository.fetchPage(before: cursor, limit: limit, in: context)
+            let remaining = max(1, limit - loaded.count)
+            let older = TransactionRepository.fetchPage(before: cursor, limit: remaining, in: context)
             if older.isEmpty { break }
             appendResolvingOldestDay(older, calendar: calendar, context: context)
-            if older.count < limit { break }
+            if older.count < remaining { break }
         }
         updateHistoryFlag(calendar: calendar, context: context)
     }

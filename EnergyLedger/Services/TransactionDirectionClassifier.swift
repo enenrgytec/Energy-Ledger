@@ -66,6 +66,7 @@ enum TransactionDirectionClassifier {
     private static let refundKeywords = ["退款成功", "已退款", "退款到账", "原路退回", "全额退款", "部分退款", "退款金额", "交易撤销", "Refund Successful", "Refunded"]
     /// 明确收入语义优先于「转账时间」「零钱」等普通关键词。
     private static let strongIncomeKeywords = ["你已收款", "已收款", "资金已存入零钱", "你收到了", "已收到款项",
+                                               "收款成功", "收入到账", "工资入账", "收到转账",
                                                "收到红包", "领取红包", "红包已到账", "你领取了红包", "你已领取", "红包收入", "收款到账",
                                                "已收到转账", "入账成功", "到账成功", "工资到账", "薪资到账", "奖金到账", "报销到账"]
     private static let mediumIncomeKeywords = ["工资", "薪资", "奖金", "稿费", "兼职收入", "生活费", "奖学金", "利息收入", "分红"]

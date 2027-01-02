@@ -335,7 +335,7 @@ final class ScreenshotRecognitionV29Tests: XCTestCase {
 
         // 同一天再加一笔 10 元真实支出，验证收支混合口径
         let expenseTx = Transaction(
-            amount: Decimal(string: "10.00"), type: .expense, merchant: "便利店", transactionDate: dayStart.addingTimeInterval(3600),
+            amount: Decimal(string: "10.00")!, type: .expense, merchant: "便利店", transactionDate: dayStart.addingTimeInterval(3600),
             status: .posted, isVerified: true, hasAmount: true, includeInIncomeExpense: true, includeInBudget: true
         )
         ctx.insert(expenseTx)
